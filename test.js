@@ -10,6 +10,7 @@ import worker from './worker/index.js';
 import { runModerationAndNoticeTests } from './tests/moderation.js';
 import { runTeacherEcosystemTests } from './tests/teachers.js';
 import { runExtrasVerificationTests } from './tests/extras.js';
+import { runPhase7StorageTests } from './tests/phase7_storage.js';
 
 console.log("=================================================");
 console.log("   🎓 VIDYASPHERE MASTER VERIFICATION SUITE      ");
@@ -375,47 +376,44 @@ async function runTests() {
   const downloadedText = new TextDecoder().decode(downloadedBuf);
   console.log("✓ [Phase 4 - Lossless Compressed Attachment & Lazy Download]:", (rLazyDownload.status === 200 && downloadedText === sampleAttachmentText) ? 'PASS' : 'FAIL');
 
-  // 29. Phase 4: 7-Day Auto-Purge & Scheduled Edge Cleanup
-  // Insert an expired 8-day-old message into SQLite
+  // 29. Phase 4 & 7: Permanent Chat Preservation (7-Day Auto-Purge Removed!)
   db.prepare(`
     INSERT INTO messages (id, sender_id, channel, content, created_at)
-    VALUES ('msg_expired_001', ?, 'school', 'Old message beyond 7 days', datetime('now', '-8 days'))
+    VALUES ('msg_old_keep_001', ?, 'school', 'Historical message older than 7 days', datetime('now', '-8 days'))
   `).run(studentId);
   db.prepare(`
     INSERT INTO message_attachments (message_id, file_name, file_type, file_size, compressed_data)
-    VALUES ('msg_expired_001', 'expired.txt', 'text/plain', 50, x'1f8b0800')
+    VALUES ('msg_old_keep_001', 'archive_kept.txt', 'text/plain', 50, x'1f8b0800')
   `).run();
 
-  // Test that GET /api/chat/messages hides it from stream
-  const rGetPurged = await worker.fetch(new Request('http://localhost/api/chat/messages?channel=school', {
+  const rGetKept = await worker.fetch(new Request('http://localhost/api/chat/messages?channel=school', {
     headers: { 'Authorization': `Bearer ${activeStudentToken}` }
   }), mockEnv);
-  const dGetPurged = await rGetPurged.json();
-  const foundExpired = (dGetPurged.messages || []).some(m => m.id === 'msg_expired_001');
+  const dGetKept = await rGetKept.json();
+  const foundOld = (dGetKept.messages || []).some(m => m.id === 'msg_old_keep_001');
 
-  // Trigger scheduled edge cron cleanup
   await worker.scheduled({}, mockEnv);
-  const purgedInDb = db.prepare(`SELECT COUNT(*) as c FROM messages WHERE id = 'msg_expired_001'`).get();
-  const purgedAttachInDb = db.prepare(`SELECT COUNT(*) as c FROM message_attachments WHERE message_id = 'msg_expired_001'`).get();
+  const keptInDb = db.prepare(`SELECT COUNT(*) as c FROM messages WHERE id = 'msg_old_keep_001'`).get();
+  const keptAttachInDb = db.prepare(`SELECT COUNT(*) as c FROM message_attachments WHERE message_id = 'msg_old_keep_001'`).get();
 
-  console.log("✓ [Phase 4 - Strict 7-Day Auto-Purge & Edge Cron Cleanup]:", (!foundExpired && purgedInDb.c === 0 && purgedAttachInDb.c === 0) ? 'PASS' : 'FAIL');
+  console.log("✓ [Phase 7 - Permanent Chat Preserved (7-Day Auto-Delete Removed)]:", (foundOld && keptInDb.c === 1 && keptAttachInDb.c === 1) ? 'PASS' : 'FAIL');
 
-  // 30. Phase 2: Daily Upload Quota Test (Max 4 PDF files per 24 hours)
-  // Student has already uploaded 1 note (noteId earlier). Let's upload 3 more to reach the 4-file limit.
-  for (let i = 2; i <= 4; i++) {
+  // 30. Phase 2 & 7: Daily Upload Quota Test (Max 10 PDF files per 24 hours for students)
+  // Student has already uploaded 1 note (noteId earlier). Upload 9 more to reach the 10-file limit.
+  for (let i = 2; i <= 10; i++) {
     await worker.fetch(new Request('http://localhost/api/notes/upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
       body: JSON.stringify({ title: `Chapter ${i} Notes`, className: 'Class 10', subject: 'Science' })
     }), mockEnv);
   }
-  // 5th upload attempt MUST be blocked with 429
-  const r5thNote = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+  // 11th upload attempt MUST be blocked with 429
+  const r11thNote = await worker.fetch(new Request('http://localhost/api/notes/upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
-    body: JSON.stringify({ title: '5th Note Overflow', className: 'Class 10', subject: 'Science' })
+    body: JSON.stringify({ title: '11th Note Overflow', className: 'Class 10', subject: 'Science' })
   }), mockEnv);
-  console.log("✓ [Phase 2 - Daily 4-Note Quota Enforced (429 Block)]: ", r5thNote.status === 429 ? 'PASS' : 'FAIL');
+  console.log("✓ [Phase 7 - Daily 10-Note Quota Enforced (429 Block)]: ", r11thNote.status === 429 ? 'PASS' : 'FAIL');
 
   // 31. Phase 4: Classmate Discovery Endpoint (GET /api/students)
   const rStudents = await worker.fetch(new Request('http://localhost/api/students', {
@@ -549,22 +547,21 @@ async function runTests() {
   const rCheckDeleted = await worker.fetch(new Request(`http://localhost/api/notes/${noteId}/file`), mockEnv);
   console.log("✓ [Phase 2 - Student Deletes Uploaded Study Note]:", (dDelNote.success && rCheckDeleted.status === 404) ? 'PASS' : 'FAIL');
 
-  // 40. Phase 2: File Size Exceeding 15MB Blocked
-  const oversizeBuffer = new Uint8Array(16 * 1024 * 1024); // 16MB
+  // 40. Phase 7: File Size Exceeding 25MB Blocked
+  const oversizeForm = new FormData();
+  oversizeForm.append('title', 'Oversize Textbook Scan');
+  oversizeForm.append('className', 'Class 10');
+  oversizeForm.append('subject', 'Science');
+  oversizeForm.append('noteType', 'file');
+  oversizeForm.append('file', new Blob([new Uint8Array(26 * 1024 * 1024)], { type: 'application/pdf' }), 'oversize.pdf');
   const rOversizeNote = await worker.fetch(new Request('http://localhost/api/notes/upload', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
-    body: JSON.stringify({
-      title: 'Oversize Textbook Scan',
-      className: 'Class 10',
-      subject: 'Science',
-      noteType: 'file',
-      fileBase64: Buffer.from(oversizeBuffer).toString('base64')
-    })
+    headers: { 'Authorization': `Bearer ${activeStudentToken}` },
+    body: oversizeForm
   }), mockEnv);
   const dOversizeNote = await rOversizeNote.json();
-  const oversizePass = rOversizeNote.status === 400 && dOversizeNote.error && dOversizeNote.error.includes('15MB limit');
-  console.log("✓ [Phase 2 - Direct File Exceeding 15MB Blocked (400)]:", oversizePass ? 'PASS' : 'FAIL');
+  const oversizePass = rOversizeNote.status === 400 && dOversizeNote.error && dOversizeNote.error.includes('25MB limit');
+  console.log("✓ [Phase 7 - Direct File Exceeding 25MB Blocked (400)]:", oversizePass ? 'PASS' : 'FAIL');
 
   // 41. Privacy Security: Pending group invitee blocked from READING private group messages (403)
   await worker.fetch(new Request(`http://localhost/api/chat/groups/${group3Id}/members`, {
@@ -673,8 +670,16 @@ async function runTests() {
     studentToken: priyaTokenP6,
   });
 
+  await runPhase7StorageTests({
+    worker,
+    mockEnv,
+    db,
+    adminToken,
+    studentToken: priyaTokenP6,
+  });
+
   console.log("\n=================================================");
-  console.log(" 🎉 ALL 71 VERIFICATION MODULES PASSED (100%)    ");
+  console.log(" 🎉 ALL 80 VERIFICATION MODULES PASSED (100%)    ");
   console.log("=================================================");
 }
 

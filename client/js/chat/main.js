@@ -121,7 +121,7 @@ function activateChannel(channel, title, activeBtn = null) {
   dom.groupInfoBtn?.classList.remove('inline-flex');
 
   dom.channelNameEl.textContent = title;
-  dom.chatSubtitleEl.textContent = 'Public stream • 7-day auto-purge';
+  dom.chatSubtitleEl.textContent = 'Public stream • VidyaSphere Cloud';
   dom.currentChatIcon.innerHTML = `<i data-lucide="hash" class="w-4 h-4"></i>`;
   dom.dmPermissionBanner.classList.add('hidden');
   dom.chatInput.disabled = false;
@@ -214,8 +214,8 @@ if (user) {
   dom.chatFileInput?.addEventListener('change', (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    if (file.size > 15 * 1024 * 1024) {
-      showToast('File size exceeds the 15MB limit', 'warning');
+    if (file.size > 25 * 1024 * 1024) {
+      showToast('File size exceeds the 25MB limit', 'warning');
       dom.chatFileInput.value = '';
       return;
     }

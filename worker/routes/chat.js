@@ -24,7 +24,7 @@ export async function handleChatRoutes(request, env, path, method) {
     if (res) return res;
   }
 
-  if (path.startsWith('/api/chat/messages') || path.startsWith('/api/chat/attachments/')) {
+  if (path.startsWith('/api/chat/messages') || path.startsWith('/api/chat/attachments/') || path.startsWith('/api/chat/archives/')) {
     const res = await handleMessageRoutes(request, env, path, method);
     if (res) return res;
   }

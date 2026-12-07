@@ -3,6 +3,8 @@
  */
 
 import { apiRequest } from '/js/api.js';
+import { getToken } from '/js/auth.js';
+import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
 import { escapeHtml, safeUrl, formatDate, formatFileSize, initIcons, showToast, bindModalBackdropAndEsc } from '/js/ui.js';
 
 let lessonsCache = [];
@@ -132,12 +134,35 @@ export async function loadTeacherNotes(user) {
           <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
             ${isDrive && driveHref
               ? `<a href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-700 hover:underline">Open Drive</a>`
-              : `<a href="/api/notes/${encodeURIComponent(n.id)}/file" target="_blank" class="font-bold text-[var(--md-primary)] hover:underline">Download PDF</a>`}
+              : `<button type="button" class="download-tnote-btn font-bold text-[var(--md-primary)] hover:underline" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}">Download File</button>`}
             <button class="del-tnote-btn px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" data-id="${escapeHtml(n.id)}">Delete</button>
           </div>
         </article>
       `;
     }).join('');
+
+    listEl.querySelectorAll('.download-tnote-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const origText = btn.textContent;
+        try {
+          btn.disabled = true;
+          btn.textContent = 'Downloading...';
+          const { blob, fileName } = await fetchAndDecryptBlob({
+            accessEndpoint: `/api/notes/${encodeURIComponent(btn.dataset.id)}/access`,
+            fileEndpoint: `/api/notes/${encodeURIComponent(btn.dataset.id)}/file`,
+            token: getToken(),
+            fallbackName: `${btn.dataset.title || 'note'}.pdf`,
+          });
+          triggerBlobDownload(blob, fileName);
+          showToast('Note downloaded!', 'success');
+        } catch (err) {
+          showToast(err.message || 'Download failed', 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    });
 
     listEl.querySelectorAll('.del-tnote-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -230,7 +255,18 @@ export function initLessonsModule(user, refreshFn) {
         fd.append('chapter', chapter);
         fd.append('description', description);
         fd.append('noteType', 'file');
-        fd.append('file', file);
+        if (canClientEncrypt()) {
+          const enc = await encryptAndCompressFile(file);
+          fd.append('isEncrypted', '1');
+          fd.append('encKey', enc.encKey);
+          fd.append('encIv', enc.encIv);
+          fd.append('originalSize', String(enc.originalSize));
+          fd.append('originalName', enc.originalName);
+          fd.append('originalType', enc.originalType);
+          fd.append('file', new File([enc.encryptedBlob], `${file.name}.enc`, { type: 'application/octet-stream' }));
+        } else {
+          fd.append('file', file);
+        }
         await apiRequest('/notes/upload', { method: 'POST', body: fd });
       } else {
         await apiRequest('/notes/upload', {

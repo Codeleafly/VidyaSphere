@@ -7,6 +7,19 @@ import { errorResponse } from '../../utils/response.js';
 const activeSockets = new Map(); // ws -> session
 
 /**
+ * Reset/close any idle or stale in-memory WebSocket state to keep isolate RAM minimal.
+ */
+export function resetIdleSockets() {
+  let cleared = 0;
+  for (const [ws] of activeSockets.entries()) {
+    try { ws.close(1000, 'Idle reset'); } catch { /* ignore */ }
+    activeSockets.delete(ws);
+    cleared++;
+  }
+  return cleared;
+}
+
+/**
  * Broadcast an arbitrary real-time event (message_updated, message_deleted, message_pinned, message_reacted, typing, etc.)
  * When targetUsers is provided (DM or Study Group), restricts delivery to authorized participants.
  */
