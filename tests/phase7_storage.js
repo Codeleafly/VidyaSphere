@@ -8,6 +8,9 @@
  * - Streaming download, text-only edit, attachment replacement, note deletion & 15-min idle reset
  */
 
+import fs from 'node:fs';
+import { getWeeklyReleaseInfo } from '../worker/utils/githubStorage.js';
+
 function assertCheck(label, condition) {
   console.log(`✓ [${label}]:`, condition ? 'PASS' : 'FAIL');
   if (!condition) {
@@ -230,6 +233,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     'Phase 7 - Stage 1 Encrypted Note Upload, Auth-Gated Key & D1 Decrypt',
     rUploadEncNote.status === 201 &&
     dUploadEncNote.isEncrypted === true &&
+    dUploadEncNote.expiresAt === null &&
     dUploadEncNote.storageState === 'd1_pending' &&
     keyHiddenInList &&
     rAccessNoAuth.status === 401 &&
@@ -308,16 +312,23 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const migratedChatRow = db.prepare(`SELECT storage_state, github_asset_id, github_release_tag FROM messages WHERE id = ?`).get(encChatId);
   const migratedChatChunks = db.prepare(`SELECT COUNT(*) as c FROM message_attachment_chunks WHERE message_id = ?`).get(encChatId);
 
+  const week1 = getWeeklyReleaseInfo('notes', '2026-2027', new Date('2026-12-07T10:00:00Z'));
+  const week2 = getWeeklyReleaseInfo('notes', '2026-2027', new Date('2026-12-14T10:00:00Z'));
+  const expectedNoteTagPrefix = /^notes-2026-2027-w\d{4}-\d{2}-\d{2}$/;
+  const expectedChatTagPrefix = /^chat-2026-2027-w\d{4}-\d{2}-\d{2}$/;
+
   assertCheck(
-    'Phase 7 - Stage 2 Release Migration & Auto-Encrypted Legacy Cleanup',
+    'Phase 7 - Stage 2 7-Day Rolling Release Migration & Auto-Encrypted Legacy Cleanup',
     migratedNoteRow.storage_state === 'github_release' &&
     Boolean(migratedNoteRow.github_asset_id) &&
-    migratedNoteRow.github_release_tag === 'notes-2026-2027' &&
+    expectedNoteTagPrefix.test(migratedNoteRow.github_release_tag || '') &&
+    week1.tag !== week2.tag &&
     legacyMigratedRow.storage_state === 'github_release' &&
     legacyMigratedRow.is_encrypted === 1 &&
     Boolean(legacyMigratedRow.enc_key) &&
     totalNoteChunksLeft.c === 0 &&
     migratedChatRow.storage_state === 'github_release' &&
+    expectedChatTagPrefix.test(migratedChatRow.github_release_tag || '') &&
     Boolean(migratedChatRow.github_asset_id) &&
     migratedChatChunks.c === 0
   );
@@ -456,8 +467,24 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     .run(String(Date.now() - 20 * 60 * 1000));
   await worker.scheduled({}, ghEnv);
 
+  // Verify public UI hides internal AES/GitHub/Decrypting wording and brands VidyaSphere Cloud
+  const publicUiFiles = [
+    './client/dashboard/notes.html',
+    './client/dashboard/chat.html',
+    './client/index.html',
+    './client/guide.html',
+    './client/admin/index.html',
+    './client/js/chat/realtime.js',
+    './client/js/chat/state.js',
+    './client/js/teacher/lessons.js',
+  ];
+  const uiSecretClean = publicUiFiles.every(f => {
+    const txt = fs.readFileSync(f, 'utf8');
+    return !/\bAES\b|AES-256|GitHub|Decrypting|Encrypting/i.test(txt);
+  });
+
   assertCheck(
-    'Phase 7 - Note Delete Removes Release Asset & 15-Min Idle Cron Reset Clean',
-    rDelNote.status === 200 && ghMock.deletedAssetIds.includes(v2AssetId)
+    'Phase 7 - Note Delete, 15-Min Idle Cron & VidyaSphere Cloud UI Branding',
+    rDelNote.status === 200 && ghMock.deletedAssetIds.includes(v2AssetId) && uiSecretClean
   );
 }

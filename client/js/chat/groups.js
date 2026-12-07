@@ -126,7 +126,7 @@ export function selectGroupConversation(data) {
         data.creatorRoll ? `Roll #${data.creatorRoll}` : ''
       ].filter(Boolean).join(' • ');
 
-  chatSubtitleEl.textContent = creatorAcademic || 'Custom Study Group • Encrypted Cloud Archive';
+  chatSubtitleEl.textContent = creatorAcademic || 'Custom Study Group • VidyaSphere Cloud';
   currentChatIcon.innerHTML = `<i data-lucide="users" class="w-4 h-4"></i>`;
   groupInfoBtn?.classList.remove('hidden');
   groupInfoBtn?.classList.add('inline-flex');

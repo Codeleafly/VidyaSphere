@@ -91,7 +91,7 @@ async function loadStorageStatus() {
     if (!st) return;
     const ghEl = document.getElementById('st-gh-status');
     if (ghEl) {
-      ghEl.textContent = st.githubConfigured ? `Connected (${st.githubRepo})` : 'Local D1 Mode (No PAT)';
+      ghEl.textContent = st.githubConfigured ? 'Active (VidyaSphere Cloud)' : 'Local D1 Mode';
       ghEl.className = `text-xs font-extrabold mt-0.5 truncate ${st.githubConfigured ? 'text-emerald-700' : 'text-amber-700'}`;
     }
     const notesEl = document.getElementById('st-notes-counts');
@@ -263,9 +263,9 @@ document.getElementById('trigger-storage-migrate-btn')?.addEventListener('click'
     const m = res.migration || {};
     const a = res.archive || {};
     if (m.skipped && a.skipped) {
-      showToast(m.reason || 'Skipped (GITHUB_PAT not configured)', 'info');
+      showToast('Cloud sync skipped in local mode', 'info');
     } else {
-      showToast(`Migrated ${m.migratedNotes || 0} notes, ${m.migratedAttachments || 0} attachments, ${a.archivedMessages || 0} chat msgs & ${a.archivedAuditLogs || 0} audit logs!`, 'success');
+      showToast(`Migrated ${m.migratedNotes || 0} notes, ${m.migratedAttachments || 0} attachments, ${a.archivedMessages || 0} chat msgs & ${a.archivedAuditLogs || 0} audit logs to VidyaSphere Cloud!`, 'success');
     }
     loadStorageStatus();
   } catch (err) {

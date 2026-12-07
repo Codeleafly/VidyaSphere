@@ -143,8 +143,8 @@ export async function loadMessages() {
       htmlParts.push(`
         <div id="load-older-archive-wrap" class="flex justify-center py-2">
           <button type="button" id="load-older-archive-btn" class="px-3.5 py-1.5 rounded-full bg-[var(--md-surface-container)] hover:bg-[var(--md-secondary-container)] border border-[var(--md-outline)] text-[11px] font-bold text-[var(--md-primary)] inline-flex items-center gap-1.5 transition">
-            <i data-lucide="lock" class="w-3 h-3"></i>
-            Load Older Encrypted History (${olderCount} msgs)
+            <i data-lucide="history" class="w-3 h-3"></i>
+            Load Older Messages (${olderCount} msgs)
           </button>
         </div>
       `);
@@ -237,7 +237,7 @@ function bindOlderArchiveLoader() {
     const nextArchive = chatState.pendingArchives.shift();
     if (!nextArchive) { wrap.remove(); return; }
     btn.disabled = true;
-    btn.textContent = 'Decrypting archive...';
+    btn.textContent = 'Loading older messages...';
     try {
       const decrypted = await fetchAndDecryptRepoArchive(nextArchive, getToken());
       const msgs = (decrypted?.messages || []).filter(m => !chatState.knownMessageIds.has(m.id));
@@ -253,13 +253,13 @@ function bindOlderArchiveLoader() {
       } else {
         const rem = chatState.pendingArchives.reduce((s, a) => s + (a.messageCount || 0), 0);
         btn.disabled = false;
-        btn.innerHTML = `<i data-lucide="lock" class="w-3 h-3"></i> Load Older Encrypted History (${rem} msgs)`;
+        btn.innerHTML = `<i data-lucide="history" class="w-3 h-3"></i> Load Older Messages (${rem} msgs)`;
         initIcons();
       }
     } catch (err) {
-      showToast(err.message || 'Archive decryption failed', 'error');
+      showToast(err.message || 'Could not load older messages', 'error');
       btn.disabled = false;
-      btn.textContent = 'Retry Encrypted History';
+      btn.textContent = 'Retry Loading History';
     }
   });
 }
@@ -313,7 +313,7 @@ export function attachMessageActionListeners() {
       }
       try {
         btn.disabled = true;
-        btn.textContent = 'Decrypting...';
+        btn.textContent = 'Loading...';
         const { blob } = await fetchAndDecryptBlob({
           accessEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}/access`,
           fileEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}`,
@@ -340,15 +340,15 @@ export function attachMessageActionListeners() {
       const msgId = btn.dataset.msgId;
       const filename = btn.dataset.filename;
       try {
-        showToast('Decrypting attachment in memory...', 'info');
-        const { blob, fileName, isEncrypted } = await fetchAndDecryptBlob({
+        showToast('Downloading attachment...', 'info');
+        const { blob, fileName } = await fetchAndDecryptBlob({
           accessEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}/access`,
           fileEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}`,
           token: getToken(),
           fallbackName: filename,
         });
         triggerBlobDownload(blob, fileName);
-        showToast(isEncrypted ? 'Decrypted & downloaded in original quality!' : 'Downloaded in original quality!', 'success');
+        showToast('Downloaded in original quality!', 'success');
       } catch (e) {
         showToast(e.message, 'error');
       }

@@ -146,7 +146,7 @@ export async function loadTeacherNotes(user) {
         const origText = btn.textContent;
         try {
           btn.disabled = true;
-          btn.textContent = 'Decrypting...';
+          btn.textContent = 'Downloading...';
           const { blob, fileName } = await fetchAndDecryptBlob({
             accessEndpoint: `/api/notes/${encodeURIComponent(btn.dataset.id)}/access`,
             fileEndpoint: `/api/notes/${encodeURIComponent(btn.dataset.id)}/file`,

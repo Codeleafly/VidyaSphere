@@ -206,9 +206,7 @@ export async function handleNotesRoutes(request, env, path, method) {
 
       const noteId = generateId('note', 8);
       const r2Key = noteType === 'drive_link' ? null : `notes/${noteId}_${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const expiresAt = noteType === 'drive_link'
-        ? null
-        : new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+      const expiresAt = null;
       const isTeacherVerified = (auth.user.role === 'teacher' || auth.user.role === 'admin') ? 1 : 0;
       const storageState = noteType === 'drive_link' ? 'none' : 'd1_pending';
 
@@ -275,7 +273,7 @@ export async function handleNotesRoutes(request, env, path, method) {
         storageState,
       }, noteType === 'drive_link'
         ? 'Google Drive material linked successfully (Permanent for Academic Year)!'
-        : (isEncrypted ? 'Encrypted note uploaded & staged cleanly!' : 'Note uploaded successfully (Valid for 30 days)!'), 201);
+        : 'Note uploaded to VidyaSphere Cloud (Valid for full Academic Year)!', 201);
     } catch (err) {
       return errorResponse(`Upload error: ${err.message}`, 500);
     }

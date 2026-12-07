@@ -248,34 +248,19 @@ export default {
   },
 
   // Production Cron Scheduled Event:
-  // 1. Purge expired sessions, rate limits, 30-day notices & expired 30-day notes (+ GitHub assets)
-  // 2. Migrate temporary D1 staging files (~20-25m max) -> GitHub Releases & purge D1 BLOBs
+  // 1. Purge expired sessions, rate limits & 30-day notices (Notes & Chat stay permanent for full academic year!)
+  // 2. Migrate temporary D1 staging files -> 7-day rolling GitHub Releases & purge D1 BLOBs
   // 3. Archive chat messages & audit logs -> encrypted .enc.txt files in GitHub repo & purge D1 rows
   // 4. Reset idle isolate memory if inactive >= 15 minutes
   async scheduled(event, env, ctx) {
     const now = Math.floor(Date.now() / 1000);
     const nowMs = Date.now();
     try {
-      // 1. Delete GitHub Release assets for expired 30-day notes before D1 purge (Chat is permanent!)
-      const expiredNoteAssets = await env.DB.prepare(
-        `SELECT github_asset_id FROM notes
-         WHERE note_type = 'file' AND expires_at IS NOT NULL
-           AND datetime(expires_at) < datetime('now')
-           AND github_asset_id IS NOT NULL`
-      ).all();
-
-      for (const row of (expiredNoteAssets?.results || [])) {
-        await deleteGitHubAsset(env, row.github_asset_id);
-      }
-
-      // 2. Purge expired D1 rows (NO 7-day chat deletion!)
+      // 1. Purge expired sessions, rate limits & 30-day notices (Files/Notes & Chat never auto-expire!)
       await env.DB.batch([
         env.DB.prepare(`DELETE FROM sessions WHERE datetime(expires_at) < datetime('now')`),
         env.DB.prepare(`DELETE FROM rate_limits WHERE reset_at < ?`).bind(now),
         env.DB.prepare(`DELETE FROM announcements WHERE (expires_at IS NOT NULL AND datetime(expires_at) < datetime('now')) OR (expires_at IS NULL AND datetime(created_at) < datetime('now', '-30 days'))`),
-        env.DB.prepare(`DELETE FROM note_reports WHERE note_id IN (SELECT id FROM notes WHERE note_type = 'file' AND expires_at IS NOT NULL AND datetime(expires_at) < datetime('now'))`),
-        env.DB.prepare(`DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE note_type = 'file' AND expires_at IS NOT NULL AND datetime(expires_at) < datetime('now'))`),
-        env.DB.prepare(`DELETE FROM notes WHERE note_type = 'file' AND expires_at IS NOT NULL AND datetime(expires_at) < datetime('now')`),
       ]);
 
       // 3. Stage 2 Batch Migration: d1_pending files -> Public GitHub Releases + D1 BLOB cleanup

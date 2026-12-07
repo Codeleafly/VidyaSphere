@@ -121,7 +121,7 @@ function activateChannel(channel, title, activeBtn = null) {
   dom.groupInfoBtn?.classList.remove('inline-flex');
 
   dom.channelNameEl.textContent = title;
-  dom.chatSubtitleEl.textContent = 'Public stream • Encrypted Cloud Archive';
+  dom.chatSubtitleEl.textContent = 'Public stream • VidyaSphere Cloud';
   dom.currentChatIcon.innerHTML = `<i data-lucide="hash" class="w-4 h-4"></i>`;
   dom.dmPermissionBanner.classList.add('hidden');
   dom.chatInput.disabled = false;

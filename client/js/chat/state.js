@@ -177,7 +177,7 @@ export function renderMessageHtml(msg) {
             </div>
             <div class="overflow-hidden">
               <div class="font-bold text-[11px] truncate max-w-[140px] sm:max-w-[200px]" title="${escapeHtml(attachmentName)}">${escapeHtml(attachmentName)}</div>
-              <div class="text-[9px] opacity-80 tabular-nums">${formatFileSize(attachmentSize)} • ${isEncrypted ? 'AES-256 • Lossless' : 'Lossless'}</div>
+              <div class="text-[9px] opacity-80 tabular-nums">${formatFileSize(attachmentSize)} • VidyaSphere Cloud</div>
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">

@@ -26,7 +26,7 @@
     <div class="m3-tonal-box p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
       <div>
         <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Academic Notes &amp; Materials</h1>
-        <p class="text-xs text-[var(--md-on-surface-variant)]">Download Teacher Verified notes, AES-256 encrypted PDFs &amp; permanent Drive links</p>
+        <p class="text-xs text-[var(--md-on-surface-variant)]">Download Teacher Verified notes, VidyaSphere Cloud PDFs &amp; permanent Drive links</p>
       </div>
       <button id="open-upload-btn" class="m3-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs flex items-center justify-center gap-2">
         <i data-lucide="upload" class="w-4 h-4"></i> Upload Material
@@ -113,7 +113,7 @@
             </label>
             <label id="mode-card-file" class="cursor-pointer border border-[var(--md-outline)] bg-white p-2.5 rounded-2xl flex items-center gap-2 transition">
               <input type="radio" name="note-type-radio" value="file">
-              <span class="text-xs font-bold leading-tight">Direct PDF/Img<br><span id="quota-hint" class="text-[10px] font-normal text-amber-700">Max 25MB • 30 Days</span></span>
+              <span class="text-xs font-bold leading-tight">Direct PDF/Img<br><span id="quota-hint" class="text-[10px] font-normal text-emerald-700">Max 25MB • Full Session</span></span>
             </label>
           </div>
         </div>
@@ -126,7 +126,7 @@
         <div id="direct-file-box" class="hidden">
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Select PDF or Image (Max 25MB)</label>
           <input type="file" id="up-file" accept="application/pdf,image/*" class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-[var(--md-primary-container)] file:text-[var(--md-on-primary-container)]">
-          <p id="direct-quota-msg" class="text-[10px] text-amber-700 font-medium mt-1">Direct uploads expire after 30 days (max 10/day for students, 20/day for teachers).</p>
+          <p id="direct-quota-msg" class="text-[10px] text-emerald-700 font-medium mt-1">Valid for full academic year on VidyaSphere Cloud (max 10/day for students, 20/day for teachers).</p>
         </div>
 
         <button type="submit" id="up-submit-btn" class="m3-btn-primary w-full py-3 text-xs sm:text-sm">Publish to Library</button>
@@ -144,8 +144,8 @@
     const user = initDashboardShell({ active: 'notes', mobileTitle: 'Study Notes' });
     if (user?.role === 'teacher' || user?.role === 'admin') {
       document.getElementById('direct-quota-msg').textContent = user.role === 'admin'
-        ? 'Admin Verified: Unlimited direct uploads (30-day storage).'
-        : 'Teacher Verified: Up to 20 direct uploads per 24 hours (30-day storage).';
+        ? 'Admin Verified: Unlimited direct uploads (VidyaSphere Cloud • Full Session).'
+        : 'Teacher Verified: Up to 20 direct uploads per 24 hours (VidyaSphere Cloud • Full Session).';
     }
 
     const searchInput = document.getElementById('note-search');
@@ -242,7 +242,7 @@
                   </div>
                   ${isDrive
                     ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Drive • ${escapeHtml(note.academic_year || '2026-2027')}</span>`
-                    : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 tabular-nums">${note.file_size ? formatFileSize(note.file_size) + ' • ' : ''}${note.is_encrypted === 1 ? (note.storage_state === 'github_release' ? 'AES-256 Cloud' : 'AES-256') + ' • ' : ''}${note.expires_at ? 'Exp ' + escapeHtml(formatDate(note.expires_at)) : '30-Day'}</span>`
+                    : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] tabular-nums">${note.file_size ? formatFileSize(note.file_size) + ' • ' : ''}VidyaSphere Cloud</span>`
                   }
                 </div>
                 <h3 class="font-extrabold text-sm sm:text-base leading-snug">${escapeHtml(note.title)}</h3>
@@ -312,15 +312,15 @@
             const origHtml = btn.innerHTML;
             try {
               btn.disabled = true;
-              btn.textContent = btn.dataset.encrypted === '1' ? 'Decrypting...' : 'Downloading...';
-              const { blob, fileName, isEncrypted } = await fetchAndDecryptBlob({
+              btn.textContent = 'Downloading...';
+              const { blob, fileName } = await fetchAndDecryptBlob({
                 accessEndpoint: `/api/notes/${encodeURIComponent(noteId)}/access`,
                 fileEndpoint: `/api/notes/${encodeURIComponent(noteId)}/file`,
                 token: getToken(),
                 fallbackName: `${btn.dataset.noteTitle || 'note'}.pdf`,
               });
               triggerBlobDownload(blob, fileName);
-              showToast(isEncrypted ? 'Decrypted in browser & downloaded!' : 'Note downloaded!', 'success');
+              showToast('Note downloaded successfully!', 'success');
             } catch (err) {
               showToast(err.message || 'Download failed', 'error');
             } finally {
@@ -408,7 +408,7 @@
             formData.append('noteType', 'file');
 
             if (canClientEncrypt()) {
-              submitBtn.textContent = 'Encrypting (AES-256)...';
+              submitBtn.textContent = 'Preparing...';
               const enc = await encryptAndCompressFile(file);
               formData.append('isEncrypted', '1');
               formData.append('encKey', enc.encKey);

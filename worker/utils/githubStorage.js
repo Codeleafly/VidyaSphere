@@ -102,6 +102,26 @@ export async function getActiveAcademicYear(env) {
   return '2026-2027';
 }
 
+/**
+ * Compute deterministic 7-day rolling period Release tag & title.
+ * Every 7 days automatically rolls over to a new GitHub Release so no single release overflows.
+ */
+export function getWeeklyReleaseInfo(prefix, year, dateInput = new Date()) {
+  let d = dateInput instanceof Date ? dateInput : new Date(String(dateInput || '').replace(' ', 'T') + (String(dateInput || '').includes(' ') && !String(dateInput || '').endsWith('Z') ? 'Z' : ''));
+  if (isNaN(d.getTime())) d = new Date();
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  const periodIndex = Math.floor(d.getTime() / weekMs);
+  const startIso = new Date(periodIndex * weekMs).toISOString().slice(0, 10);
+  const endIso = new Date((periodIndex + 1) * weekMs - 1).toISOString().slice(0, 10);
+  const label = prefix === 'notes' ? 'Notes' : 'Chat Attachments';
+  return {
+    tag: `${prefix}-${year}-w${startIso}`,
+    title: `VidyaSphere ${label} (${year} | ${startIso} to ${endIso})`,
+    periodStart: startIso,
+    periodEnd: endIso,
+  };
+}
+
 export async function getOrCreateRelease(env, tag, releaseName, releaseCache = new Map()) {
   if (releaseCache.has(tag)) return releaseCache.get(tag);
 
@@ -304,12 +324,11 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
     : `AND n.is_encrypted = 1 AND n.enc_key IS NOT NULL AND n.enc_iv IS NOT NULL`;
 
   const { results: pendingNotes } = await env.DB.prepare(`
-    SELECT n.id, n.academic_year, n.file_size, n.github_asset_id, n.is_encrypted, n.enc_key, n.enc_iv
+    SELECT n.id, n.academic_year, n.file_size, n.github_asset_id, n.is_encrypted, n.enc_key, n.enc_iv, n.created_at
     FROM notes n
     WHERE n.note_type = 'file'
       AND n.storage_state = 'd1_pending'
       ${noteFilter}
-      AND (n.expires_at IS NULL OR datetime(n.expires_at) > datetime('now'))
     ORDER BY n.is_encrypted DESC, n.created_at ASC
     LIMIT ?
   `).bind(maxItems).all();
@@ -337,8 +356,8 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
       }
 
       const year = note.academic_year || academicYear;
-      const tag = `notes-${year}`;
-      const release = await getOrCreateRelease(env, tag, `VidyaSphere Study Notes (${year})`, releaseCache);
+      const relInfo = getWeeklyReleaseInfo('notes', year, note.created_at);
+      const release = await getOrCreateRelease(env, relInfo.tag, relInfo.title, releaseCache);
       const uploaded = await uploadAssetToRelease(env, release, `note_${note.id}.enc`, uploadBytes);
 
       if (note.github_asset_id) {
@@ -356,7 +375,7 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
                release_asset_url = ?,
                github_release_tag = ?
            WHERE id = ?`
-        ).bind(nextEncKey, nextEncIv, uploaded.assetId, uploaded.downloadUrl, tag, note.id),
+        ).bind(nextEncKey, nextEncIv, uploaded.assetId, uploaded.downloadUrl, relInfo.tag, note.id),
         env.DB.prepare(`DELETE FROM note_files WHERE note_id = ?`).bind(note.id),
       ]);
 
@@ -377,7 +396,7 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
       : `AND m.is_encrypted = 1 AND m.enc_key IS NOT NULL AND m.enc_iv IS NOT NULL`;
 
     const { results: pendingChats } = await env.DB.prepare(`
-      SELECT m.id, m.attachment_size, m.github_asset_id, m.is_encrypted, m.enc_key, m.enc_iv
+      SELECT m.id, m.attachment_size, m.github_asset_id, m.is_encrypted, m.enc_key, m.enc_iv, m.created_at
       FROM messages m
       WHERE m.has_attachment = 1
         AND m.storage_state = 'd1_pending'
@@ -408,8 +427,8 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
           nextEncIv = encrypted.encIv;
         }
 
-        const tag = `chat-${academicYear}`;
-        const release = await getOrCreateRelease(env, tag, `VidyaSphere Chat Attachments (${academicYear})`, releaseCache);
+        const relInfo = getWeeklyReleaseInfo('chat', academicYear, msg.created_at);
+        const release = await getOrCreateRelease(env, relInfo.tag, relInfo.title, releaseCache);
         const uploaded = await uploadAssetToRelease(env, release, `chat_${msg.id}.enc`, uploadBytes);
 
         if (msg.github_asset_id) {
@@ -427,7 +446,7 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
                  release_asset_url = ?,
                  github_release_tag = ?
              WHERE id = ?`
-          ).bind(nextEncKey, nextEncIv, uploaded.assetId, uploaded.downloadUrl, tag, msg.id),
+          ).bind(nextEncKey, nextEncIv, uploaded.assetId, uploaded.downloadUrl, relInfo.tag, msg.id),
           env.DB.prepare(`DELETE FROM message_attachments WHERE message_id = ?`).bind(msg.id),
           env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id = ?`).bind(msg.id),
         ]);
