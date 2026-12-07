@@ -26,7 +26,7 @@
     <div class="m3-tonal-box p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
       <div>
         <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Academic Notes &amp; Materials</h1>
-        <p class="text-xs text-[var(--md-on-surface-variant)]">Download Teacher Verified notes, gzip-compressed PDFs &amp; permanent Drive links</p>
+        <p class="text-xs text-[var(--md-on-surface-variant)]">Download Teacher Verified notes, AES-256 encrypted PDFs &amp; permanent Drive links</p>
       </div>
       <button id="open-upload-btn" class="m3-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs flex items-center justify-center gap-2">
         <i data-lucide="upload" class="w-4 h-4"></i> Upload Material
@@ -72,11 +72,12 @@
     <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-md p-5 space-y-3.5 shadow-2xl overflow-y-auto max-h-[90vh] modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-        <h3 class="text-base font-extrabold">Upload Study Material</h3>
+        <h3 id="upload-modal-title" class="text-base font-extrabold">Upload Study Material</h3>
         <button id="close-upload-modal" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
       <form id="upload-form" class="space-y-3">
+        <input type="hidden" id="up-edit-id" value="">
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Title / Topic</label>
           <input type="text" id="up-title" required class="m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="e.g. Chapter 4: Carbon Compounds">
@@ -135,6 +136,8 @@
 
   <script type="module">
     import { apiRequest } from '/js/api.js';
+    import { getToken } from '/js/auth.js';
+    import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
     import { initDashboardShell } from '/js/layout.js';
     import { CLASS_LIST, SUBJECT_LIST, escapeHtml, safeUrl, formatDate, formatFileSize, renderRoleBadgeHtml, showToast, initIcons, bindModalBackdropAndEsc } from '/js/ui.js';
 
@@ -155,6 +158,7 @@
     const uploadModal = document.getElementById('upload-modal');
     const uploadForm = document.getElementById('upload-form');
     let verifiedOnly = false;
+    let notesCache = [];
 
     CLASS_LIST.forEach(c => {
       classFilter.innerHTML += `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`;
@@ -165,8 +169,35 @@
       document.getElementById('up-subject').innerHTML += `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`;
     });
 
-    const closeModal = () => { uploadModal.classList.add('hidden'); uploadModal.classList.remove('flex'); };
-    document.getElementById('open-upload-btn').addEventListener('click', () => { uploadModal.classList.remove('hidden'); uploadModal.classList.add('flex'); });
+    const driveBox = document.getElementById('drive-link-box');
+    const fileBox = document.getElementById('direct-file-box');
+    const cardDrive = document.getElementById('mode-card-drive');
+    const cardFile = document.getElementById('mode-card-file');
+    function setNoteModeUi(isDrive) {
+      driveBox.classList.toggle('hidden', !isDrive);
+      fileBox.classList.toggle('hidden', isDrive);
+      cardDrive.className = `cursor-pointer ${isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
+      cardFile.className = `cursor-pointer ${!isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
+      const r = document.querySelector(`input[name="note-type-radio"][value="${isDrive ? 'drive_link' : 'file'}"]`);
+      if (r) r.checked = true;
+    }
+
+    const closeModal = () => {
+      uploadModal.classList.add('hidden');
+      uploadModal.classList.remove('flex');
+      document.getElementById('up-edit-id').value = '';
+      document.getElementById('upload-modal-title').textContent = 'Upload Study Material';
+      document.getElementById('up-submit-btn').textContent = 'Publish to Library';
+    };
+    document.getElementById('open-upload-btn').addEventListener('click', () => {
+      uploadForm.reset();
+      document.getElementById('up-edit-id').value = '';
+      document.getElementById('upload-modal-title').textContent = 'Upload Study Material';
+      document.getElementById('up-submit-btn').textContent = 'Publish to Library';
+      setNoteModeUi(true);
+      uploadModal.classList.remove('hidden');
+      uploadModal.classList.add('flex');
+    });
     document.getElementById('close-upload-modal').addEventListener('click', closeModal);
     bindModalBackdropAndEsc(uploadModal, closeModal);
 
@@ -187,6 +218,7 @@
       try {
         const res = await apiRequest(`/notes?${params.toString()}`);
         const notes = res.notes || [];
+        notesCache = notes;
         if (countLabel) countLabel.textContent = `${notes.length} note${notes.length === 1 ? '' : 's'}`;
 
         if (notes.length === 0) {
@@ -210,7 +242,7 @@
                   </div>
                   ${isDrive
                     ? `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Drive • ${escapeHtml(note.academic_year || '2026-2027')}</span>`
-                    : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 tabular-nums">${note.file_size ? formatFileSize(note.file_size) + ' • ' : ''}${note.expires_at ? 'Exp ' + escapeHtml(formatDate(note.expires_at)) : '30-Day'}</span>`
+                    : `<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 tabular-nums">${note.file_size ? formatFileSize(note.file_size) + ' • ' : ''}${note.is_encrypted === 1 ? (note.storage_state === 'github_release' ? 'AES-256 Cloud' : 'AES-256') + ' • ' : ''}${note.expires_at ? 'Exp ' + escapeHtml(formatDate(note.expires_at)) : '30-Day'}</span>`
                   }
                 </div>
                 <h3 class="font-extrabold text-sm sm:text-base leading-snug">${escapeHtml(note.title)}</h3>
@@ -232,6 +264,9 @@
                     <i data-lucide="flag" class="w-3.5 h-3.5"></i>
                   </button>
                   ${canDelete ? `
+                    <button data-note-id="${escapeHtml(note.id)}" class="edit-note-btn p-1.5 text-slate-400 hover:text-[var(--md-primary)] hover:bg-slate-100 rounded-full transition" title="Edit Note">
+                      <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                    </button>
                     <button data-note-id="${escapeHtml(note.id)}" data-note-title="${escapeHtml(note.title)}" class="delete-note-btn p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition" title="Delete Note">
                       <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                     </button>
@@ -242,10 +277,10 @@
                       <i data-lucide="external-link" class="w-3 h-3"></i> Open Drive
                     </a>
                   ` : `
-                    <a href="/api/notes/${encodeURIComponent(note.id)}/file" target="_blank"
-                      class="m3-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1">
+                    <button type="button" data-note-id="${escapeHtml(note.id)}" data-note-title="${escapeHtml(note.title)}" data-encrypted="${note.is_encrypted === 1 ? '1' : '0'}"
+                      class="download-note-btn m3-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1">
                       <i data-lucide="arrow-down-to-line" class="w-3 h-3"></i> Download
-                    </a>
+                    </button>
                   `}
                 </div>
               </div>
@@ -271,6 +306,50 @@
           });
         });
 
+        grid.querySelectorAll('.download-note-btn').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const noteId = btn.dataset.noteId;
+            const origHtml = btn.innerHTML;
+            try {
+              btn.disabled = true;
+              btn.textContent = btn.dataset.encrypted === '1' ? 'Decrypting...' : 'Downloading...';
+              const { blob, fileName, isEncrypted } = await fetchAndDecryptBlob({
+                accessEndpoint: `/api/notes/${encodeURIComponent(noteId)}/access`,
+                fileEndpoint: `/api/notes/${encodeURIComponent(noteId)}/file`,
+                token: getToken(),
+                fallbackName: `${btn.dataset.noteTitle || 'note'}.pdf`,
+              });
+              triggerBlobDownload(blob, fileName);
+              showToast(isEncrypted ? 'Decrypted in browser & downloaded!' : 'Note downloaded!', 'success');
+            } catch (err) {
+              showToast(err.message || 'Download failed', 'error');
+            } finally {
+              btn.disabled = false;
+              btn.innerHTML = origHtml;
+              initIcons();
+            }
+          });
+        });
+
+        grid.querySelectorAll('.edit-note-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const note = notesCache.find(n => n.id === btn.dataset.noteId);
+            if (!note) return;
+            document.getElementById('up-edit-id').value = note.id;
+            document.getElementById('up-title').value = note.title || '';
+            document.getElementById('up-class').value = note.class_name || 'Class 10';
+            document.getElementById('up-subject').value = note.subject || '';
+            document.getElementById('up-chapter').value = note.chapter || '';
+            document.getElementById('up-desc').value = note.description || '';
+            document.getElementById('up-drive-url').value = note.drive_url || '';
+            setNoteModeUi(note.note_type === 'drive_link');
+            document.getElementById('upload-modal-title').textContent = 'Edit Study Material';
+            document.getElementById('up-submit-btn').textContent = 'Save Changes';
+            uploadModal.classList.remove('hidden');
+            uploadModal.classList.add('flex');
+          });
+        });
+
         grid.querySelectorAll('.delete-note-btn').forEach(btn => {
           btn.addEventListener('click', async () => {
             if (!confirm(`Delete "${btn.dataset.noteTitle || 'this note'}" permanently?`)) return;
@@ -290,71 +369,84 @@
       }
     }
 
-    const driveBox = document.getElementById('drive-link-box');
-    const fileBox = document.getElementById('direct-file-box');
-    const cardDrive = document.getElementById('mode-card-drive');
-    const cardFile = document.getElementById('mode-card-file');
     document.querySelectorAll('input[name="note-type-radio"]').forEach(radio => {
-      radio.addEventListener('change', (e) => {
-        const isDrive = e.target.value === 'drive_link';
-        driveBox.classList.toggle('hidden', !isDrive);
-        fileBox.classList.toggle('hidden', isDrive);
-        cardDrive.className = `cursor-pointer ${isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
-        cardFile.className = `cursor-pointer ${!isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
-      });
+      radio.addEventListener('change', (e) => setNoteModeUi(e.target.value === 'drive_link'));
     });
 
     uploadForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const submitBtn = document.getElementById('up-submit-btn');
+      const editId = document.getElementById('up-edit-id').value.trim();
       submitBtn.disabled = true;
-      submitBtn.textContent = 'Publishing...';
+      submitBtn.textContent = editId ? 'Saving...' : 'Publishing...';
 
       const selectedType = document.querySelector('input[name="note-type-radio"]:checked')?.value || 'drive_link';
       const file = document.getElementById('up-file').files[0];
       const driveUrl = document.getElementById('up-drive-url').value.trim();
+      const title = document.getElementById('up-title').value.trim();
+      const className = document.getElementById('up-class').value;
+      const subject = document.getElementById('up-subject').value;
+      const chapter = document.getElementById('up-chapter').value.trim();
+      const description = document.getElementById('up-desc').value.trim();
 
       try {
         let res;
+        const endpoint = editId ? `/notes/${encodeURIComponent(editId)}` : '/notes/upload';
+        const method = editId ? 'PUT' : 'POST';
+
         if (selectedType === 'file') {
-          if (!file) { showToast('Please select a file', 'warning'); return; }
-          if (file.size > 15 * 1024 * 1024) { showToast('File exceeds 15MB limit', 'warning'); return; }
-          const formData = new FormData();
-          formData.append('title', document.getElementById('up-title').value.trim());
-          formData.append('className', document.getElementById('up-class').value);
-          formData.append('subject', document.getElementById('up-subject').value);
-          formData.append('chapter', document.getElementById('up-chapter').value.trim());
-          formData.append('description', document.getElementById('up-desc').value.trim());
-          formData.append('noteType', 'file');
-          formData.append('file', file);
-          res = await apiRequest('/notes/upload', { method: 'POST', body: formData });
+          if (!editId && !file) { showToast('Please select a file', 'warning'); return; }
+          if (file && file.size > 15 * 1024 * 1024) { showToast('File exceeds 15MB limit', 'warning'); return; }
+
+          if (file) {
+            const formData = new FormData();
+            formData.append('title', title);
+            formData.append('className', className);
+            formData.append('subject', subject);
+            formData.append('chapter', chapter);
+            formData.append('description', description);
+            formData.append('noteType', 'file');
+
+            if (canClientEncrypt()) {
+              submitBtn.textContent = 'Encrypting (AES-256)...';
+              const enc = await encryptAndCompressFile(file);
+              formData.append('isEncrypted', '1');
+              formData.append('encKey', enc.encKey);
+              formData.append('encIv', enc.encIv);
+              formData.append('originalSize', String(enc.originalSize));
+              formData.append('originalName', enc.originalName);
+              formData.append('originalType', enc.originalType);
+              formData.append('file', new File([enc.encryptedBlob], `${file.name}.enc`, { type: 'application/octet-stream' }));
+            } else {
+              formData.append('file', file);
+            }
+            submitBtn.textContent = editId ? 'Saving...' : 'Uploading...';
+            res = await apiRequest(endpoint, { method, body: formData });
+          } else {
+            // Metadata-only edit (no file replacement)
+            res = await apiRequest(endpoint, {
+              method,
+              body: { title, className, subject, chapter, description, noteType: 'file' },
+            });
+          }
         } else {
           if (!safeUrl(driveUrl)) { showToast('Enter a valid http:// or https:// Drive link', 'warning'); return; }
-          res = await apiRequest('/notes/upload', {
-            method: 'POST',
-            body: {
-              title: document.getElementById('up-title').value.trim(),
-              className: document.getElementById('up-class').value,
-              subject: document.getElementById('up-subject').value,
-              chapter: document.getElementById('up-chapter').value.trim(),
-              description: document.getElementById('up-desc').value.trim(),
-              noteType: 'drive_link',
-              driveUrl,
-            },
+          res = await apiRequest(endpoint, {
+            method,
+            body: { title, className, subject, chapter, description, noteType: 'drive_link', driveUrl },
           });
         }
 
-        showToast(res.message || 'Study material published!', 'success');
+        showToast(res.message || 'Study material saved!', 'success');
         closeModal();
         uploadForm.reset();
-        driveBox.classList.remove('hidden');
-        fileBox.classList.add('hidden');
+        setNoteModeUi(true);
         loadNotes();
       } catch (err) {
         showToast(err.message, 'error');
       } finally {
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Publish to Library';
+        submitBtn.textContent = document.getElementById('up-edit-id').value ? 'Save Changes' : 'Publish to Library';
       }
     });
 

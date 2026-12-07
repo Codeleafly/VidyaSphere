@@ -17,6 +17,7 @@ import { handleTeacherRoutes } from './routes/teacher.js';
 import { handleLessonsRoutes } from './routes/lessons.js';
 import { handleQuizzesRoutes } from './routes/quizzes.js';
 import { handleHomeworkRoutes } from './routes/homework.js';
+import { deleteGitHubAsset, migratePendingStorageToGitHub } from './utils/githubStorage.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -227,10 +228,30 @@ export default {
     );
   },
 
-  // Production Cron Scheduled Event (Purge expired sessions, rate limits & notes)
+  // Production Cron Scheduled Event (Purge expired records + GitHub Release assets, then migrate D1 staging -> GitHub)
   async scheduled(event, env, ctx) {
     const now = Math.floor(Date.now() / 1000);
     try {
+      // 1. Delete GitHub Release assets for expired notes & 7-day-old chat messages before D1 purge
+      const [expiredNoteAssets, expiredMsgAssets] = await Promise.all([
+        env.DB.prepare(
+          `SELECT github_asset_id FROM notes
+           WHERE note_type = 'file' AND expires_at IS NOT NULL
+             AND datetime(expires_at) < datetime('now')
+             AND github_asset_id IS NOT NULL`
+        ).all(),
+        env.DB.prepare(
+          `SELECT github_asset_id FROM messages
+           WHERE datetime(created_at) < datetime('now', '-7 days')
+             AND github_asset_id IS NOT NULL`
+        ).all(),
+      ]);
+
+      for (const row of [...(expiredNoteAssets?.results || []), ...(expiredMsgAssets?.results || [])]) {
+        await deleteGitHubAsset(env, row.github_asset_id);
+      }
+
+      // 2. Purge expired D1 rows
       await env.DB.batch([
         env.DB.prepare(`DELETE FROM sessions WHERE datetime(expires_at) < datetime('now')`),
         env.DB.prepare(`DELETE FROM rate_limits WHERE reset_at < ?`).bind(now),
@@ -241,7 +262,10 @@ export default {
         env.DB.prepare(`DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE datetime(created_at) < datetime('now', '-7 days'))`),
         env.DB.prepare(`DELETE FROM messages WHERE datetime(created_at) < datetime('now', '-7 days')`)
       ]);
-      console.log('Daily Edge Cron Maintenance complete: purged expired sessions, rate limits, 30-day notices, expired notes & 7-day old messages.');
+
+      // 3. Stage 2 Batch Migration: d1_pending encrypted blobs -> Public GitHub Releases + D1 BLOB cleanup
+      const migration = await migratePendingStorageToGitHub(env, { maxItems: 8 });
+      console.log('Edge Cron complete:', JSON.stringify(migration));
     } catch (err) {
       console.error('Scheduled cron error:', err);
     }

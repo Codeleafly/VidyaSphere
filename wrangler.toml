@@ -17,10 +17,11 @@ database_id = "78869fad-da13-4a9b-adad-1e3fb439b0d9"
 # bucket_name = "vidyasphere-notes"
 
 [triggers]
-crons = ["0 0 * * *"]
+crons = ["*/20 * * * *"]
 
 [vars]
 JWT_SECRET = "d8f8b58062166aa34abde82cab6836226a843d6bb30be1fc020cdb5c78685eae"
+GITHUB_REPO = "Codeleafly-Storage/vidyasphere-storage"
 
 # ==============================================================================
 # EXPERIMENTAL / PREVIEW ENVIRONMENT
@@ -36,7 +37,11 @@ binding = "DB"
 database_name = "vidyasphere-db"
 database_id = "78869fad-da13-4a9b-adad-1e3fb439b0d9"
 
+[env.preview.triggers]
+crons = ["*/20 * * * *"]
+
 [env.preview.vars]
 JWT_SECRET = "d8f8b58062166aa34abde82cab6836226a843d6bb30be1fc020cdb5c78685eae"
+GITHUB_REPO = "Codeleafly-Storage/vidyasphere-storage"
 
 

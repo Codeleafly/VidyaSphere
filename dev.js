@@ -38,6 +38,20 @@ function ensurePhase6Columns(db) {
     ['messages', 'reply_preview', `TEXT DEFAULT NULL`],
     ['messages', 'reactions_json', `TEXT DEFAULT '{}'`],
     ['exams', 'exam_type', `TEXT NOT NULL DEFAULT 'board' CHECK(exam_type IN ('board', 'unit_test'))`],
+    ['notes', 'is_encrypted', `INTEGER DEFAULT 0`],
+    ['notes', 'enc_key', `TEXT DEFAULT NULL`],
+    ['notes', 'enc_iv', `TEXT DEFAULT NULL`],
+    ['notes', 'storage_state', `TEXT NOT NULL DEFAULT 'd1_pending'`],
+    ['notes', 'github_asset_id', `TEXT DEFAULT NULL`],
+    ['notes', 'release_asset_url', `TEXT DEFAULT NULL`],
+    ['notes', 'github_release_tag', `TEXT DEFAULT NULL`],
+    ['messages', 'is_encrypted', `INTEGER DEFAULT 0`],
+    ['messages', 'enc_key', `TEXT DEFAULT NULL`],
+    ['messages', 'enc_iv', `TEXT DEFAULT NULL`],
+    ['messages', 'storage_state', `TEXT NOT NULL DEFAULT 'none'`],
+    ['messages', 'github_asset_id', `TEXT DEFAULT NULL`],
+    ['messages', 'release_asset_url', `TEXT DEFAULT NULL`],
+    ['messages', 'github_release_tag', `TEXT DEFAULT NULL`],
   ];
 
   for (const [table, col, def] of columnAdditions) {
@@ -87,11 +101,32 @@ function createD1Adapter(db) {
   };
 }
 
-// 3. Environment Context
+// 3. Environment Context (reads .dev.vars if present, never committed to git)
+function loadDevVars() {
+  const vars = {};
+  if (!fs.existsSync('./.dev.vars')) return vars;
+  for (const line of fs.readFileSync('./.dev.vars', 'utf8').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx === -1) continue;
+    const k = trimmed.slice(0, eqIdx).trim();
+    let v = trimmed.slice(eqIdx + 1).trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+      v = v.slice(1, -1);
+    }
+    if (k) vars[k] = v;
+  }
+  return vars;
+}
+const devVars = loadDevVars();
+
 const env = {
   DB: createD1Adapter(sqlite),
-  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'shishuvan@2026',
-  JWT_SECRET: process.env.JWT_SECRET || 'vidyasphere_edge_super_secret_key_2026_change_in_production',
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || devVars.ADMIN_PASSWORD || 'shishuvan@2026',
+  JWT_SECRET: process.env.JWT_SECRET || devVars.JWT_SECRET || 'vidyasphere_edge_super_secret_key_2026_change_in_production',
+  GITHUB_PAT: process.env.GITHUB_PAT || devVars.GITHUB_PAT || '',
+  GITHUB_REPO: process.env.GITHUB_REPO || devVars.GITHUB_REPO || 'Codeleafly-Storage/vidyasphere-storage',
   STORAGE: {
     async put(key, buf) { return true; },
     async get(key) { return null; },

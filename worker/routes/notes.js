@@ -1,15 +1,39 @@
 /**
- * Phase 2: Academic Notes & Study Material Library
- * Direct Cloudflare D1 gzip-compressed BLOB chunking with optional R2 integration
+ * Phase 2 & Phase 7: Academic Notes & Study Material Library
+ * - Phase 7: Client-side gzip + AES-256-GCM encrypted binary staging in D1 (d1_pending)
+ *   with periodic Cron batch migration to Public GitHub Releases (github_release)
+ * - Preserves legacy compressed BLOB & Google Drive link compatibility
  */
 
 import { errorResponse, successResponse, corsHeaders } from '../utils/response.js';
 import { compressData, decompressData, toUint8Array, validateHttpUrl } from '../utils/compression.js';
+import {
+  validateEncryptedMetadata,
+  assembleNoteChunks,
+  deleteGitHubAsset,
+  streamGitHubReleaseAsset,
+} from '../utils/githubStorage.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 
+async function storeNoteChunks(env, noteId, rawBytes) {
+  const CHUNK_SIZE = 60000;
+  const chunkQueries = [];
+  let chunkIdx = 0;
+  for (let i = 0; i < rawBytes.length; i += CHUNK_SIZE) {
+    const chunkSlice = rawBytes.slice(i, i + CHUNK_SIZE);
+    chunkQueries.push(
+      env.DB.prepare(`INSERT INTO note_files (note_id, chunk_index, chunk_data) VALUES (?, ?, ?)`)
+        .bind(noteId, chunkIdx++, chunkSlice)
+    );
+  }
+  for (let i = 0; i < chunkQueries.length; i += 20) {
+    await env.DB.batch(chunkQueries.slice(i, i + 20));
+  }
+}
+
 export async function handleNotesRoutes(request, env, path, method) {
-  // GET /api/notes - Filter and search active approved notes
+  // GET /api/notes - Filter and search active approved notes (never exposes enc_key/enc_iv in list)
   if (path === '/api/notes' && method === 'GET') {
     const url = new URL(request.url);
     const search = url.searchParams.get('search') || '';
@@ -20,7 +44,11 @@ export async function handleNotesRoutes(request, env, path, method) {
     const uploaderId = (url.searchParams.get('uploaderId') || '').trim();
 
     let query = `
-      SELECT n.*, p.full_name as uploader_name, p.role as uploader_role, p.teacher_type as uploader_teacher_type, p.is_root_admin as uploader_is_root_admin
+      SELECT n.id, n.uploader_id, n.title, n.description, n.class_name, n.subject, n.chapter,
+             n.note_type, n.drive_url, n.academic_year, n.expires_at, n.r2_key,
+             n.file_type, n.file_size, n.moderation_status, n.is_teacher_verified, n.download_count,
+             n.is_encrypted, n.storage_state, n.release_asset_url, n.created_at,
+             p.full_name as uploader_name, p.role as uploader_role, p.teacher_type as uploader_teacher_type, p.is_root_admin as uploader_is_root_admin
       FROM notes n
       LEFT JOIN profiles p ON n.uploader_id = p.id
       WHERE n.moderation_status = 'approved'
@@ -56,7 +84,7 @@ export async function handleNotesRoutes(request, env, path, method) {
     return successResponse({ notes: results || [] });
   }
 
-  // POST /api/notes/upload - Upload study note
+  // POST /api/notes/upload - Upload study note (Stage 1 D1 staging buffer for encrypted blobs)
   if (path === '/api/notes/upload' && method === 'POST') {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
@@ -65,6 +93,7 @@ export async function handleNotesRoutes(request, env, path, method) {
       const contentType = request.headers.get('content-type') || '';
       let title, description, className, subject, chapter, noteType, driveUrl;
       let fileBuffer = null, fileType = 'application/pdf', fileName = 'document.pdf', fileSize = 0;
+      let isEncrypted = false, encKey = null, encIv = null, originalSize = 0;
 
       let activeAcademicYear = '2026-2027';
       try {
@@ -83,16 +112,23 @@ export async function handleNotesRoutes(request, env, path, method) {
         driveUrl = formData.get('driveUrl') || '';
         const file = formData.get('file');
 
+        isEncrypted = formData.get('isEncrypted') === '1' || formData.get('isEncrypted') === 'true';
+        encKey = formData.get('encKey') || null;
+        encIv = formData.get('encIv') || null;
+        originalSize = Number(formData.get('originalSize') || 0);
+        const origName = formData.get('originalName');
+        const origType = formData.get('originalType');
+
         if (!title || !className || !subject) {
           return errorResponse('Title, Class, and Subject are required');
         }
 
         if (noteType !== 'drive_link') {
           if (!file) return errorResponse('File is required for direct upload');
-          fileName = file.name || 'document.pdf';
-          fileType = file.type || 'application/pdf';
+          fileName = (origName && String(origName).trim()) || file.name || 'document.pdf';
+          fileType = (origType && String(origType).trim()) || file.type || 'application/pdf';
           fileBuffer = await file.arrayBuffer();
-          fileSize = fileBuffer.byteLength;
+          fileSize = originalSize > 0 ? originalSize : fileBuffer.byteLength;
         }
       } else {
         const body = await request.json();
@@ -103,8 +139,12 @@ export async function handleNotesRoutes(request, env, path, method) {
         chapter = body.chapter || '';
         noteType = body.noteType || (body.driveUrl ? 'drive_link' : 'file');
         driveUrl = body.driveUrl || '';
-        fileName = body.fileName || 'note.pdf';
-        fileType = body.fileType || 'application/pdf';
+        fileName = body.originalName || body.fileName || 'note.pdf';
+        fileType = body.originalType || body.fileType || 'application/pdf';
+        isEncrypted = body.isEncrypted === true || body.isEncrypted === 1 || body.isEncrypted === '1';
+        encKey = body.encKey || null;
+        encIv = body.encIv || null;
+        originalSize = Number(body.originalSize || 0);
 
         if (!title || !className || !subject) {
           return errorResponse('Title, Class, and Subject are required');
@@ -115,7 +155,7 @@ export async function handleNotesRoutes(request, env, path, method) {
             const binary = atob(body.fileBase64);
             fileBuffer = new Uint8Array(binary.length);
             for (let i = 0; i < binary.length; i++) fileBuffer[i] = binary.charCodeAt(i);
-            fileSize = fileBuffer.byteLength;
+            fileSize = originalSize > 0 ? originalSize : fileBuffer.byteLength;
           } else {
             fileBuffer = new TextEncoder().encode(`VidyaSphere Note: ${title}\nClass: ${className}\nSubject: ${subject}\n\n[Study material content]`);
             fileSize = fileBuffer.byteLength;
@@ -130,6 +170,16 @@ export async function handleNotesRoutes(request, env, path, method) {
           return errorResponse(urlCheck?.error || 'A valid public Google Drive / cloud URL is required');
         }
         cleanDriveUrl = urlCheck.url;
+        isEncrypted = false;
+        encKey = null;
+        encIv = null;
+      }
+
+      if (noteType === 'file' && isEncrypted) {
+        const keyCheck = validateEncryptedMetadata(encKey, encIv);
+        if (keyCheck.error) return errorResponse(keyCheck.error, 400);
+        encKey = keyCheck.encKey;
+        encIv = keyCheck.encIv;
       }
 
       // Daily upload limit for direct files: Teachers 20/24h, Students 4/24h
@@ -148,7 +198,9 @@ export async function handleNotesRoutes(request, env, path, method) {
         }
       }
 
-      if (fileSize > 15 * 1024 * 1024) {
+      const rawByteLen = fileBuffer ? fileBuffer.byteLength : 0;
+      const maxAllowedRaw = isEncrypted ? (15 * 1024 * 1024 + 65536) : (15 * 1024 * 1024);
+      if (fileSize > 15 * 1024 * 1024 || rawByteLen > maxAllowedRaw) {
         return errorResponse('File size exceeds the 15MB limit. Please compress the file or share via a Google Drive link.');
       }
 
@@ -158,10 +210,15 @@ export async function handleNotesRoutes(request, env, path, method) {
         ? null
         : new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
       const isTeacherVerified = (auth.user.role === 'teacher' || auth.user.role === 'admin') ? 1 : 0;
+      const storageState = noteType === 'drive_link' ? 'none' : 'd1_pending';
 
       await env.DB.prepare(
-        `INSERT INTO notes (id, uploader_id, title, description, class_name, subject, chapter, note_type, drive_url, academic_year, expires_at, r2_key, file_type, file_size, moderation_status, is_teacher_verified)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?)`
+        `INSERT INTO notes (
+           id, uploader_id, title, description, class_name, subject, chapter,
+           note_type, drive_url, academic_year, expires_at, r2_key,
+           file_type, file_size, moderation_status, is_teacher_verified,
+           is_encrypted, enc_key, enc_iv, storage_state
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)`
       ).bind(
         noteId,
         auth.user.id,
@@ -177,32 +234,26 @@ export async function handleNotesRoutes(request, env, path, method) {
         r2Key,
         fileType,
         fileSize,
-        isTeacherVerified
+        isTeacherVerified,
+        isEncrypted ? 1 : 0,
+        encKey,
+        encIv,
+        storageState
       ).run();
 
       if (fileBuffer && noteType === 'file') {
         try {
-          const compressed = await compressData(fileBuffer);
-          const compressedBytes = new Uint8Array(compressed);
-          const CHUNK_SIZE = 60000;
-          const chunkQueries = [];
-          let chunkIdx = 0;
-          for (let i = 0; i < compressedBytes.length; i += CHUNK_SIZE) {
-            const chunkSlice = compressedBytes.slice(i, i + CHUNK_SIZE);
-            chunkQueries.push(
-              env.DB.prepare(`INSERT INTO note_files (note_id, chunk_index, chunk_data) VALUES (?, ?, ?)`)
-                .bind(noteId, chunkIdx++, chunkSlice)
-            );
-          }
-          for (let i = 0; i < chunkQueries.length; i += 20) {
-            await env.DB.batch(chunkQueries.slice(i, i + 20));
-          }
+          // Phase 7: Client-encrypted blobs are already gzipped + AES-GCM encrypted (0 Worker compression)
+          const bytesToStore = isEncrypted
+            ? toUint8Array(fileBuffer)
+            : new Uint8Array(await compressData(fileBuffer));
+          await storeNoteChunks(env, noteId, bytesToStore);
         } catch (err) {
           await env.DB.prepare(`DELETE FROM notes WHERE id = ?`).bind(noteId).run().catch(() => {});
           return errorResponse(`Failed to store note file chunks: ${err.message}`, 500);
         }
 
-        if (env.STORAGE && r2Key) {
+        if (env.STORAGE && r2Key && !isEncrypted) {
           try {
             await env.STORAGE.put(r2Key, fileBuffer, {
               httpMetadata: { contentType: fileType },
@@ -219,14 +270,54 @@ export async function handleNotesRoutes(request, env, path, method) {
         driveUrl: cleanDriveUrl,
         academicYear: activeAcademicYear,
         expiresAt,
-        isTeacherVerified: isTeacherVerified === 1
-      }, noteType === 'drive_link' ? 'Google Drive material linked successfully (Permanent for Academic Year)!' : 'Note uploaded successfully (Valid for 30 days)!', 201);
+        isTeacherVerified: isTeacherVerified === 1,
+        isEncrypted,
+        storageState,
+      }, noteType === 'drive_link'
+        ? 'Google Drive material linked successfully (Permanent for Academic Year)!'
+        : (isEncrypted ? 'Encrypted note uploaded & staged cleanly!' : 'Note uploaded successfully (Valid for 30 days)!'), 201);
     } catch (err) {
       return errorResponse(`Upload error: ${err.message}`, 500);
     }
   }
 
-  // GET /api/notes/:id/file - Stream file or redirect to Google Drive
+  // GET /api/notes/:id/access - Model A key retrieval (Authenticated active users ONLY)
+  if (path.startsWith('/api/notes/') && path.endsWith('/access') && method === 'GET') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    const noteId = path.split('/')[3];
+    const note = await env.DB.prepare(
+      `SELECT id, title, note_type, drive_url, file_type, file_size, is_encrypted, enc_key, enc_iv, storage_state, release_asset_url
+       FROM notes
+       WHERE id = ? AND moderation_status = 'approved'
+         AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`
+    ).bind(noteId).first();
+
+    if (!note) return errorResponse('Note not found or expired', 404);
+
+    const ext = (note.file_type && note.file_type.includes('image'))
+      ? (note.file_type.includes('png') ? 'png' : 'jpg')
+      : 'pdf';
+    const cleanFilename = `${note.title.replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
+
+    return successResponse({
+      id: note.id,
+      title: note.title,
+      fileName: cleanFilename,
+      noteType: note.note_type,
+      fileType: note.file_type || 'application/pdf',
+      fileSize: note.file_size || 0,
+      isEncrypted: note.is_encrypted === 1,
+      encKey: note.is_encrypted === 1 ? note.enc_key : null,
+      encIv: note.is_encrypted === 1 ? note.enc_iv : null,
+      storageState: note.storage_state || 'd1_pending',
+      releaseAssetUrl: note.release_asset_url || null,
+      driveUrl: note.drive_url || null,
+    });
+  }
+
+  // GET /api/notes/:id/file - Stream encrypted/compressed file or redirect to Google Drive
   if (path.startsWith('/api/notes/') && path.endsWith('/file') && method === 'GET') {
     const noteId = path.split('/')[3];
 
@@ -247,21 +338,48 @@ export async function handleNotesRoutes(request, env, path, method) {
     const ext = (note.file_type && note.file_type.includes('image')) ? 'jpg' : 'pdf';
     const cleanFilename = `${note.title.replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
 
-    try {
-      const { results: chunks } = await env.DB.prepare(
-        `SELECT chunk_data FROM note_files WHERE note_id = ? ORDER BY chunk_index ASC`
-      ).bind(noteId).all();
-
-      if (chunks && chunks.length > 0) {
-        const normalizedChunks = chunks.map(c => toUint8Array(c.chunk_data));
-        const totalLen = normalizedChunks.reduce((sum, ch) => sum + ch.length, 0);
-        const fullBuffer = new Uint8Array(totalLen);
-        let offset = 0;
-        for (const ch of normalizedChunks) {
-          fullBuffer.set(ch, offset);
-          offset += ch.length;
+    // Phase 7: Encrypted notes serve raw ciphertext (.enc) from GitHub Release or D1 staging
+    if (note.is_encrypted === 1) {
+      if (note.storage_state === 'github_release' && note.release_asset_url) {
+        try {
+          const ghRes = await streamGitHubReleaseAsset(env, note.release_asset_url);
+          if (ghRes.ok && ghRes.body) {
+            return new Response(ghRes.body, {
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'Content-Disposition': `attachment; filename="${cleanFilename}.enc"`,
+                'X-VS-Encrypted': '1',
+                'X-VS-Storage-State': 'github_release',
+                'Cache-Control': 'public, max-age=86400',
+                ...corsHeaders(),
+              },
+            });
+          }
+        } catch (ghErr) {
+          console.error('GitHub Release note stream error:', ghErr);
         }
+      }
 
+      const encBytes = await assembleNoteChunks(env, noteId);
+      if (encBytes && encBytes.byteLength > 0) {
+        return new Response(encBytes, {
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'Content-Disposition': `attachment; filename="${cleanFilename}.enc"`,
+            'X-VS-Encrypted': '1',
+            'X-VS-Storage-State': note.storage_state || 'd1_pending',
+            ...corsHeaders(),
+          },
+        });
+      }
+
+      return errorResponse('Encrypted note binary not found', 404);
+    }
+
+    // Legacy unencrypted D1 gzip-chunked notes
+    try {
+      const fullBuffer = await assembleNoteChunks(env, noteId);
+      if (fullBuffer && fullBuffer.length > 0) {
         const isGzip = fullBuffer.length >= 2 && fullBuffer[0] === 0x1f && fullBuffer[1] === 0x8b;
         const outputBytes = isGzip ? await decompressData(fullBuffer.buffer) : fullBuffer.buffer;
 
@@ -299,8 +417,175 @@ export async function handleNotesRoutes(request, env, path, method) {
     });
   }
 
-  // DELETE /api/notes/:id - Delete note (uploader or admin)
-  if (path.startsWith('/api/notes/') && !path.endsWith('/report') && !path.endsWith('/file') && method === 'DELETE') {
+  // PUT /api/notes/:id - Edit note metadata (D1 only) or replace attachment (cleans old GitHub asset)
+  if (path.startsWith('/api/notes/') && !path.endsWith('/report') && !path.endsWith('/file') && !path.endsWith('/access') && method === 'PUT') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    const noteId = path.replace('/api/notes/', '').trim();
+    if (!noteId || noteId.includes('/')) return errorResponse('Invalid note ID', 400);
+
+    const existing = await env.DB.prepare(`SELECT * FROM notes WHERE id = ?`).bind(noteId).first();
+    if (!existing) return errorResponse('Note not found', 404);
+    if (existing.uploader_id !== auth.user.id && auth.user.role !== 'admin') {
+      return errorResponse('Forbidden: You can only edit your own notes', 403);
+    }
+
+    try {
+      const contentType = request.headers.get('content-type') || '';
+      let title = existing.title;
+      let description = existing.description || '';
+      let className = existing.class_name;
+      let subject = existing.subject;
+      let chapter = existing.chapter || '';
+      let noteType = existing.note_type;
+      let driveUrl = existing.drive_url || '';
+      let fileBuffer = null, fileType = existing.file_type, fileName = 'document.pdf', fileSize = existing.file_size;
+      let isEncrypted = existing.is_encrypted === 1, encKey = existing.enc_key, encIv = existing.enc_iv;
+      let replacingAttachment = false;
+
+      if (contentType.includes('multipart/form-data')) {
+        const formData = await request.formData();
+        if (formData.get('title')) title = String(formData.get('title')).trim();
+        if (formData.has('description')) description = String(formData.get('description') || '').trim();
+        if (formData.get('className')) className = String(formData.get('className')).trim();
+        if (formData.get('subject')) subject = String(formData.get('subject')).trim();
+        if (formData.has('chapter')) chapter = String(formData.get('chapter') || '').trim();
+        if (formData.get('noteType')) noteType = String(formData.get('noteType')).trim();
+        if (formData.has('driveUrl')) driveUrl = String(formData.get('driveUrl') || '').trim();
+
+        const file = formData.get('file');
+        if (file && typeof file === 'object' && file.size > 0) {
+          replacingAttachment = true;
+          isEncrypted = formData.get('isEncrypted') === '1' || formData.get('isEncrypted') === 'true';
+          encKey = formData.get('encKey') || null;
+          encIv = formData.get('encIv') || null;
+          const originalSize = Number(formData.get('originalSize') || 0);
+          fileName = String(formData.get('originalName') || file.name || 'document.pdf').trim();
+          fileType = String(formData.get('originalType') || file.type || 'application/pdf').trim();
+          fileBuffer = await file.arrayBuffer();
+          fileSize = originalSize > 0 ? originalSize : fileBuffer.byteLength;
+        }
+      } else {
+        const body = await request.json();
+        if (body.title !== undefined) title = String(body.title).trim();
+        if (body.description !== undefined) description = String(body.description || '').trim();
+        if (body.className !== undefined) className = String(body.className).trim();
+        if (body.subject !== undefined) subject = String(body.subject).trim();
+        if (body.chapter !== undefined) chapter = String(body.chapter || '').trim();
+        if (body.noteType !== undefined) noteType = String(body.noteType).trim();
+        if (body.driveUrl !== undefined) driveUrl = String(body.driveUrl || '').trim();
+
+        if (body.fileBase64) {
+          replacingAttachment = true;
+          isEncrypted = body.isEncrypted === true || body.isEncrypted === 1 || body.isEncrypted === '1';
+          encKey = body.encKey || null;
+          encIv = body.encIv || null;
+          const originalSize = Number(body.originalSize || 0);
+          fileName = body.originalName || body.fileName || 'note.pdf';
+          fileType = body.originalType || body.fileType || 'application/pdf';
+          const binary = atob(body.fileBase64);
+          fileBuffer = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) fileBuffer[i] = binary.charCodeAt(i);
+          fileSize = originalSize > 0 ? originalSize : fileBuffer.byteLength;
+        }
+      }
+
+      if (!title || !className || !subject) {
+        return errorResponse('Title, Class, and Subject are required', 400);
+      }
+
+      let cleanDriveUrl = noteType === 'drive_link' ? driveUrl : null;
+      if (noteType === 'drive_link') {
+        const urlCheck = validateHttpUrl(driveUrl);
+        if (!urlCheck || urlCheck.error) {
+          return errorResponse(urlCheck?.error || 'A valid public Google Drive / cloud URL is required', 400);
+        }
+        cleanDriveUrl = urlCheck.url;
+      }
+
+      if (replacingAttachment) {
+        const rawLen = fileBuffer ? fileBuffer.byteLength : 0;
+        const maxRaw = isEncrypted ? (15 * 1024 * 1024 + 65536) : (15 * 1024 * 1024);
+        if (fileSize > 15 * 1024 * 1024 || rawLen > maxRaw) {
+          return errorResponse('File size exceeds the 15MB limit.', 400);
+        }
+        if (isEncrypted) {
+          const keyCheck = validateEncryptedMetadata(encKey, encIv);
+          if (keyCheck.error) return errorResponse(keyCheck.error, 400);
+          encKey = keyCheck.encKey;
+          encIv = keyCheck.encIv;
+        } else {
+          encKey = null;
+          encIv = null;
+        }
+      }
+
+      // Text-only edit updates ONLY D1 (preserves existing GitHub asset & key untouched)
+      if (!replacingAttachment && noteType === existing.note_type) {
+        await env.DB.prepare(
+          `UPDATE notes
+           SET title = ?, description = ?, class_name = ?, subject = ?, chapter = ?, drive_url = ?
+           WHERE id = ?`
+        ).bind(title, description, className, subject, chapter, cleanDriveUrl, noteId).run();
+
+        return successResponse({ id: noteId, title, metadataOnly: true }, 'Note details updated');
+      }
+
+      // Attachment replaced or switched to drive_link -> delete old GitHub asset if present
+      if (existing.github_asset_id) {
+        await deleteGitHubAsset(env, existing.github_asset_id);
+      }
+
+      if (noteType === 'drive_link') {
+        await env.DB.batch([
+          env.DB.prepare(`DELETE FROM note_files WHERE note_id = ?`).bind(noteId),
+          env.DB.prepare(
+            `UPDATE notes
+             SET title = ?, description = ?, class_name = ?, subject = ?, chapter = ?,
+                 note_type = 'drive_link', drive_url = ?, expires_at = NULL,
+                 is_encrypted = 0, enc_key = NULL, enc_iv = NULL,
+                 storage_state = 'none', github_asset_id = NULL, release_asset_url = NULL, github_release_tag = NULL
+             WHERE id = ?`
+          ).bind(title, description, className, subject, chapter, cleanDriveUrl, noteId),
+        ]);
+        return successResponse({ id: noteId, title, storageState: 'none' }, 'Note switched to Drive link');
+      }
+
+      // Store replacement file into D1 staging buffer (Stage 1)
+      const bytesToStore = isEncrypted
+        ? toUint8Array(fileBuffer)
+        : new Uint8Array(await compressData(fileBuffer));
+
+      await env.DB.prepare(`DELETE FROM note_files WHERE note_id = ?`).bind(noteId).run();
+      await storeNoteChunks(env, noteId, bytesToStore);
+
+      await env.DB.prepare(
+        `UPDATE notes
+         SET title = ?, description = ?, class_name = ?, subject = ?, chapter = ?,
+             note_type = 'file', drive_url = NULL, file_type = ?, file_size = ?,
+             is_encrypted = ?, enc_key = ?, enc_iv = ?,
+             storage_state = 'd1_pending', github_asset_id = NULL, release_asset_url = NULL, github_release_tag = NULL
+         WHERE id = ?`
+      ).bind(
+        title, description, className, subject, chapter,
+        fileType, fileSize, isEncrypted ? 1 : 0, encKey, encIv, noteId
+      ).run();
+
+      return successResponse({
+        id: noteId,
+        title,
+        isEncrypted,
+        storageState: 'd1_pending',
+        oldGithubAssetDeleted: Boolean(existing.github_asset_id),
+      }, 'Note attachment replaced cleanly');
+    } catch (err) {
+      return errorResponse(`Update error: ${err.message}`, 500);
+    }
+  }
+
+  // DELETE /api/notes/:id - Delete note (uploader or admin) + cleanup GitHub Release asset
+  if (path.startsWith('/api/notes/') && !path.endsWith('/report') && !path.endsWith('/file') && !path.endsWith('/access') && method === 'DELETE') {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
@@ -311,6 +596,10 @@ export async function handleNotesRoutes(request, env, path, method) {
     if (!note) return errorResponse('Note not found', 404);
     if (note.uploader_id !== auth.user.id && auth.user.role !== 'admin') {
       return errorResponse('Forbidden: You can only delete your own notes', 403);
+    }
+
+    if (note.github_asset_id) {
+      await deleteGitHubAsset(env, note.github_asset_id);
     }
 
     if (env.STORAGE && note.r2_key) {

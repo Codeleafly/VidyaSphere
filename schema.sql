@@ -1,4 +1,4 @@
--- VIDYASPHERE DATABASE SCHEMA (PHASES 1 - 6)
+-- VIDYASPHERE DATABASE SCHEMA (PHASES 1 - 7)
 -- Pure SQLite / Cloudflare D1 Compatible
 
 -- PHASE 1 & 6: User Profiles & Identity (Students, Teachers, Admins)
@@ -78,6 +78,13 @@ CREATE TABLE IF NOT EXISTS notes (
     moderation_status TEXT NOT NULL DEFAULT 'approved' CHECK(moderation_status IN ('pending', 'approved', 'flagged', 'rejected')),
     is_teacher_verified INTEGER DEFAULT 0,
     download_count INTEGER DEFAULT 0,
+    is_encrypted INTEGER DEFAULT 0,
+    enc_key TEXT DEFAULT NULL,
+    enc_iv TEXT DEFAULT NULL,
+    storage_state TEXT NOT NULL DEFAULT 'd1_pending' CHECK(storage_state IN ('d1_pending', 'github_release', 'none')),
+    github_asset_id TEXT DEFAULT NULL,
+    release_asset_url TEXT DEFAULT NULL,
+    github_release_tag TEXT DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (uploader_id) REFERENCES profiles(id)
 );
@@ -182,6 +189,13 @@ CREATE TABLE IF NOT EXISTS messages (
     attachment_name TEXT,
     attachment_type TEXT,
     attachment_size INTEGER,
+    is_encrypted INTEGER DEFAULT 0,
+    enc_key TEXT DEFAULT NULL,
+    enc_iv TEXT DEFAULT NULL,
+    storage_state TEXT NOT NULL DEFAULT 'none' CHECK(storage_state IN ('d1_pending', 'github_release', 'none')),
+    github_asset_id TEXT DEFAULT NULL,
+    release_asset_url TEXT DEFAULT NULL,
+    github_release_tag TEXT DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (sender_id) REFERENCES profiles(id) ON DELETE CASCADE
@@ -272,6 +286,10 @@ CREATE TABLE IF NOT EXISTS lessons (
     FOREIGN KEY (teacher_id) REFERENCES profiles(id) ON DELETE CASCADE
 );
 
+-- PHASE 7: Indexes for Zero-Bloat D1 -> GitHub Releases Batch Migration
+CREATE INDEX IF NOT EXISTS idx_notes_storage_pending ON notes(storage_state, is_encrypted, note_type);
+CREATE INDEX IF NOT EXISTS idx_messages_storage_pending ON messages(storage_state, is_encrypted, has_attachment);
+
 -- PHASE 6: 5-Minute Auto-Graded MCQ Quizzes
 CREATE TABLE IF NOT EXISTS quizzes (
     id TEXT PRIMARY KEY,
@@ -285,6 +303,10 @@ CREATE TABLE IF NOT EXISTS quizzes (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (teacher_id) REFERENCES profiles(id) ON DELETE CASCADE
 );
+
+-- PHASE 7: Indexes for Zero-Bloat D1 -> GitHub Releases Batch Migration
+CREATE INDEX IF NOT EXISTS idx_notes_storage_pending ON notes(storage_state, is_encrypted, note_type);
+CREATE INDEX IF NOT EXISTS idx_messages_storage_pending ON messages(storage_state, is_encrypted, has_attachment);
 
 -- PHASE 6: Student Quiz Attempts (Single-Attempt Auto-Score Ledger)
 CREATE TABLE IF NOT EXISTS quiz_attempts (
@@ -313,3 +335,7 @@ CREATE TABLE IF NOT EXISTS homework (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (teacher_id) REFERENCES profiles(id) ON DELETE CASCADE
 );
+
+-- PHASE 7: Indexes for Zero-Bloat D1 -> GitHub Releases Batch Migration
+CREATE INDEX IF NOT EXISTS idx_notes_storage_pending ON notes(storage_state, is_encrypted, note_type);
+CREATE INDEX IF NOT EXISTS idx_messages_storage_pending ON messages(storage_state, is_encrypted, has_attachment);

@@ -10,6 +10,7 @@ import worker from './worker/index.js';
 import { runModerationAndNoticeTests } from './tests/moderation.js';
 import { runTeacherEcosystemTests } from './tests/teachers.js';
 import { runExtrasVerificationTests } from './tests/extras.js';
+import { runPhase7StorageTests } from './tests/phase7_storage.js';
 
 console.log("=================================================");
 console.log("   🎓 VIDYASPHERE MASTER VERIFICATION SUITE      ");
@@ -673,8 +674,16 @@ async function runTests() {
     studentToken: priyaTokenP6,
   });
 
+  await runPhase7StorageTests({
+    worker,
+    mockEnv,
+    db,
+    adminToken,
+    studentToken: priyaTokenP6,
+  });
+
   console.log("\n=================================================");
-  console.log(" 🎉 ALL 71 VERIFICATION MODULES PASSED (100%)    ");
+  console.log(" 🎉 ALL 79 VERIFICATION MODULES PASSED (100%)    ");
   console.log("=================================================");
 }
 

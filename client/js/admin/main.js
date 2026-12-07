@@ -84,6 +84,27 @@ async function loadStats() {
   }
 }
 
+async function loadStorageStatus() {
+  try {
+    const res = await apiRequest('/admin/storage/status');
+    const st = res.storage;
+    if (!st) return;
+    const ghEl = document.getElementById('st-gh-status');
+    if (ghEl) {
+      ghEl.textContent = st.githubConfigured ? `Connected (${st.githubRepo})` : 'Local D1 Mode (No PAT)';
+      ghEl.className = `text-xs font-extrabold mt-0.5 truncate ${st.githubConfigured ? 'text-emerald-700' : 'text-amber-700'}`;
+    }
+    const notesEl = document.getElementById('st-notes-counts');
+    if (notesEl) notesEl.textContent = `${st.notes.d1Pending} pending / ${st.notes.githubRelease} cloud`;
+    const chatEl = document.getElementById('st-chat-counts');
+    if (chatEl) chatEl.textContent = `${st.chatAttachments.d1Pending} pending / ${st.chatAttachments.githubRelease} cloud`;
+    const blobsEl = document.getElementById('st-d1-blobs');
+    if (blobsEl) blobsEl.textContent = `${st.notes.d1ChunksRemaining} chunks, ${st.chatAttachments.d1BlobsRemaining} blobs`;
+  } catch (err) {
+    console.error('Failed to load storage status:', err);
+  }
+}
+
 async function loadSettings() {
   try {
     const res = await apiRequest('/admin/settings');
@@ -93,6 +114,7 @@ async function loadSettings() {
   } catch (err) {
     console.error('Failed to load settings:', err);
   }
+  loadStorageStatus();
 }
 
 async function loadAuditLogs() {
@@ -226,6 +248,25 @@ document.getElementById('academic-year-form')?.addEventListener('submit', async 
     showToast(`Active Academic Year updated to ${val}!`, 'success');
   } catch (err) {
     showToast(err.message, 'error');
+  }
+});
+
+document.getElementById('trigger-storage-migrate-btn')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const res = await apiRequest('/admin/storage/migrate', { method: 'POST' });
+    const m = res.migration || {};
+    if (m.skipped) {
+      showToast(m.reason || 'Skipped (GITHUB_PAT not configured)', 'info');
+    } else {
+      showToast(`Migrated ${m.migratedNotes || 0} notes & ${m.migratedAttachments || 0} chat files to GitHub Releases!`, 'success');
+    }
+    loadStorageStatus();
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
   }
 });
 

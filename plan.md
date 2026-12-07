@@ -124,3 +124,39 @@
   * Phase 4: Cloudflare Durable Objects + Native WebSocketPair + Hibernation for Public & Private Realtime Chat.
   * Phase 5: Service Worker offline caching, PWA installation manifest, In-app push notifications.
   * Phase 6: Cloudflare Pages & Worker production deployment.
+
+---
+
+### 🔐 PHASE 7: ZERO-BLOAT ENCRYPTED STORAGE & BATCH MIGRATION TO GITHUB RELEASES (PLANNED)
+*Goal: Keep Cloudflare D1 ultra-light (text & metadata only long-term) on the 100% Free Plan while storing all heavy binary files (Notes PDFs & Chat Attachments) permanently on Public GitHub Releases with client-side AES-256-GCM encryption.*
+
+#### 1. Core Architectural Principles
+1. **Browser-Side Compression & AES-256-GCM Encryption (Zero Worker CPU/RAM Load):**
+   * Before uploading any Note file or Chat attachment, the browser uses native `CompressionStream('gzip')` + `crypto.subtle` (**256-bit AES-GCM**) with a fresh random 256-bit key and 12-byte IV.
+   * The Cloudflare Worker never sees or processes plaintext binaries during upload/download.
+   * **On-the-Fly Browser Decryption (No Persistent Browser File Cache):** Files are **not** stored in browser IndexedDB or CacheStorage. Whenever a user opens/downloads a file, the browser fetches the encrypted blob and decrypts it in memory via `crypto.subtle` in milliseconds.
+2. **Model A Key Management (GitHub Zero-Knowledge, Seamless School UX):**
+   * The per-file AES-256-GCM key (`enc_key`) and IV (`enc_iv`) are stored securely in Cloudflare D1 alongside the note/message metadata, accessible only to authenticated active users.
+   * The GitHub repository can remain **Public** (unlocking unlimited free Release asset CDN downloads without API rate limits or PAT proxying on downloads), because GitHub only ever holds unreadable encrypted `.enc` blobs.
+3. **Ultra-Light D1 (Text & Metadata Only Long-Term):**
+   * D1 permanently stores only lightweight text/metadata (`title`, `subject`, `enc_key`, `enc_iv`, `github_asset_id`, `release_asset_url`, `storage_state`).
+
+#### 2. Two-Stage Write-Ahead D1 Buffer & Batch Migration Flow
+*Applies uniformly to both **Chat Attachments** (for instant realtime delivery) and **Academic Notes**:*
+
+1. **Stage 1 — Instant Upload to D1 Staging Buffer (`storage_state = 'd1_pending'`):**
+   * User uploads the already-compressed, AES-256-GCM encrypted binary from the browser.
+   * Worker saves it immediately into the temporary D1 staging table (`note_files` / `message_attachments`) with `storage_state = 'd1_pending'`.
+   * **Benefit:** Realtime chat stays instant with zero GitHub API wait time, and burst uploads never trigger GitHub secondary rate limits.
+   * Any download request while `storage_state = 'd1_pending'` serves directly from D1.
+2. **Stage 2 — Periodic Cron Batch Migration (`storage_state = 'github_release'`):**
+   * A scheduled Cloudflare Cron Trigger (e.g., every 15–30 minutes or hourly, `*/20 * * * *`) runs when traffic/resources are idle.
+   * It queries a safe batch of `d1_pending` items (e.g., 5–10 files per run within Worker RAM limits).
+   * Using `GITHUB_PAT` (Worker secret), it uploads each encrypted binary as a raw asset (`note_<id>.enc` / `chat_<id>.enc`) to the academic-year **GitHub Release** (e.g., `notes-2026-2027`, `chat-2026-2027`) via GitHub Releases Assets API (`uploads.github.com`).
+   * On success, it updates the D1 row with `github_asset_id`, `release_asset_url`, and `storage_state = 'github_release'`, then **immediately deletes** the heavy BLOB from `note_files` / `message_attachments` to keep D1 size minimal.
+3. **Download, Edit & Lifecycle Cleanup:**
+   * **Download:** For `github_release` items, the client fetches the encrypted asset directly from the public GitHub Release CDN URL (or via Worker if needed) and decrypts in-browser using `enc_key` + `enc_iv` from D1.
+   * **Edits:** Text edits update only D1. Replacing an attachment uploads a new Release asset and deletes the old `github_asset_id` via GitHub API.
+   * **Expiry / Deletion:** Deleting a note or running the 7-day chat auto-purge cron also calls `DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}` so GitHub Releases stay clean without `.git` history bloat.
+4. **Local Dev Fallback:**
+   * When `GITHUB_PAT` is not configured (e.g., `node dev.js` or `node test.js`), items remain in D1 (`d1_pending`) seamlessly without external network calls.

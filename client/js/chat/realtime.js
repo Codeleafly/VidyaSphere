@@ -4,6 +4,7 @@
 
 import { apiRequest } from '/js/api.js';
 import { getToken } from '/js/auth.js';
+import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
 import { initIcons, showToast, bindModalBackdropAndEsc, escapeHtml } from '/js/ui.js';
 import { chatState, getDom, getDayLabel, renderMessageHtml, renderReactionsHtml, scrollToBottom } from '/js/chat/state.js';
 
@@ -247,12 +248,13 @@ export function attachMessageActionListeners() {
       }
       try {
         btn.disabled = true;
-        btn.textContent = 'Loading...';
-        const res = await fetch(`/api/chat/attachments/${encodeURIComponent(msgId)}`, {
-          headers: { 'Authorization': `Bearer ${getToken()}` }
+        btn.textContent = 'Decrypting...';
+        const { blob } = await fetchAndDecryptBlob({
+          accessEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}/access`,
+          fileEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}`,
+          token: getToken(),
+          fallbackType: 'image/jpeg',
         });
-        if (!res.ok) throw new Error('Failed to load preview');
-        const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         slot.innerHTML = `<img src="${url}" alt="Attachment preview" class="max-h-64 w-full object-contain rounded-xl bg-black/5">`;
         slot.classList.remove('hidden');
@@ -273,24 +275,15 @@ export function attachMessageActionListeners() {
       const msgId = btn.dataset.msgId;
       const filename = btn.dataset.filename;
       try {
-        showToast('Decompressing attachment losslessly...', 'info');
-        const res = await fetch(`/api/chat/attachments/${encodeURIComponent(msgId)}`, {
-          headers: { 'Authorization': `Bearer ${getToken()}` }
+        showToast('Decrypting attachment in memory...', 'info');
+        const { blob, fileName, isEncrypted } = await fetchAndDecryptBlob({
+          accessEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}/access`,
+          fileEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}`,
+          token: getToken(),
+          fallbackName: filename,
         });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || 'Failed to download attachment');
-        }
-        const blob = await res.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => window.URL.revokeObjectURL(url), 1000);
-        showToast('Downloaded in original quality!', 'success');
+        triggerBlobDownload(blob, fileName);
+        showToast(isEncrypted ? 'Decrypted & downloaded in original quality!' : 'Downloaded in original quality!', 'success');
       } catch (e) {
         showToast(e.message, 'error');
       }
@@ -431,6 +424,7 @@ export async function handleChatSubmit(e) {
     reactions: {},
     is_edited: 0,
     has_attachment: fileToSend ? 1 : 0,
+    is_encrypted: (fileToSend && canClientEncrypt()) ? 1 : 0,
     attachment_name: fileToSend ? fileToSend.name : null,
     attachment_type: fileToSend ? fileToSend.type : null,
     attachment_size: fileToSend ? fileToSend.size : 0,
@@ -458,7 +452,20 @@ export async function handleChatSubmit(e) {
     formData.append('content', content);
     formData.append('channel', sendChannel);
     if (replySnapshot?.id) formData.append('replyToId', replySnapshot.id);
-    if (fileToSend) formData.append('file', fileToSend);
+    if (fileToSend) {
+      if (canClientEncrypt()) {
+        const enc = await encryptAndCompressFile(fileToSend);
+        formData.append('isEncrypted', '1');
+        formData.append('encKey', enc.encKey);
+        formData.append('encIv', enc.encIv);
+        formData.append('originalSize', String(enc.originalSize));
+        formData.append('originalName', enc.originalName);
+        formData.append('originalType', enc.originalType);
+        formData.append('file', new File([enc.encryptedBlob], `${fileToSend.name}.enc`, { type: 'application/octet-stream' }));
+      } else {
+        formData.append('file', fileToSend);
+      }
+    }
 
     const res = await fetch('/api/chat/messages', {
       method: 'POST',

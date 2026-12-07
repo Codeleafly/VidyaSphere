@@ -3,6 +3,7 @@
  */
 
 import { errorResponse, successResponse } from '../../utils/response.js';
+import { deleteGitHubAsset } from '../../utils/githubStorage.js';
 import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
 import { isRootAdminAccount, sanitizeProfileRow } from '../../utils/teacherScope.js';
@@ -89,7 +90,14 @@ export async function handleGroupRoutes(request, env, path, method) {
       }
 
       const groupId = generateId('grp', 8);
-      await env.DB.batch([
+      const { results: ghAssets } = await env.DB.prepare(
+      `SELECT github_asset_id FROM messages WHERE channel = ? AND github_asset_id IS NOT NULL`
+    ).bind(`grp_${groupId}`).all();
+    for (const row of (ghAssets || [])) {
+      await deleteGitHubAsset(env, row.github_asset_id);
+    }
+
+    await env.DB.batch([
         env.DB.prepare(
           `INSERT INTO chat_groups (id, name, description, class_name, creator_id)
            VALUES (?, ?, ?, ?, ?)`
@@ -285,6 +293,13 @@ export async function handleGroupRoutes(request, env, path, method) {
 
     if (group.creator_id !== auth.user.id) {
       return errorResponse('Forbidden: Only the study group creator can delete this group', 403);
+    }
+
+    const { results: ghAssets } = await env.DB.prepare(
+      `SELECT github_asset_id FROM messages WHERE channel = ? AND github_asset_id IS NOT NULL`
+    ).bind(`grp_${groupId}`).all();
+    for (const row of (ghAssets || [])) {
+      await deleteGitHubAsset(env, row.github_asset_id);
     }
 
     await env.DB.batch([

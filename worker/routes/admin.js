@@ -7,6 +7,7 @@ import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { sendActivationEmail } from '../utils/email.js';
 import { parseStringList, sanitizeProfileRow } from '../utils/teacherScope.js';
+import { getStorageStats, migratePendingStorageToGitHub } from '../utils/githubStorage.js';
 
 export async function handleAdminRoutes(request, env, path, method) {
   const auth = await authenticate(request, env, ['admin']);
@@ -484,6 +485,36 @@ export async function handleAdminRoutes(request, env, path, method) {
       return successResponse({ key, value }, `Setting '${key}' updated to '${value}'`);
     } catch (err) {
       return errorResponse(`Settings error: ${err.message}`, 500);
+    }
+  }
+
+  // GET /api/admin/storage/status - Phase 7 Zero-Bloat D1 vs GitHub Releases metrics
+  if (path === '/api/admin/storage/status' && method === 'GET') {
+    try {
+      const storage = await getStorageStats(env);
+      return successResponse({ storage });
+    } catch (err) {
+      return errorResponse(`Storage stats error: ${err.message}`, 500);
+    }
+  }
+
+  // POST /api/admin/storage/migrate - Manually trigger Stage 2 batch migration
+  if (path === '/api/admin/storage/migrate' && method === 'POST') {
+    try {
+      const result = await migratePendingStorageToGitHub(env, { maxItems: 8 });
+      if (!result.skipped && (result.migratedNotes > 0 || result.migratedAttachments > 0)) {
+        await env.DB.prepare(
+          `INSERT INTO audit_logs (id, action, actor_id, details) VALUES (?, 'STORAGE_MIGRATION', ?, ?)`
+        ).bind(
+          generateId('log', 8),
+          auth.user.id,
+          `Migrated ${result.migratedNotes} notes & ${result.migratedAttachments} chat attachments to GitHub Releases`
+        ).run();
+      }
+      const storage = await getStorageStats(env);
+      return successResponse({ migration: result, storage }, result.skipped ? result.reason : 'Batch migration run complete');
+    } catch (err) {
+      return errorResponse(`Storage migration error: ${err.message}`, 500);
     }
   }
 

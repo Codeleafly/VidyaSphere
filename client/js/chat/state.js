@@ -150,6 +150,7 @@ export function renderMessageHtml(msg) {
   const isPinned = (msg.is_pinned === 1 || msg.isPinned === true);
   const isEdited = (msg.is_edited === 1 || msg.isEdited === 1 || msg.isEdited === true);
   const hasAttachment = (msg.has_attachment === 1 || msg.hasAttachment === 1 || msg.hasAttachment === true);
+  const isEncrypted = (msg.is_encrypted === 1 || msg.isEncrypted === 1 || msg.isEncrypted === true);
   const senderName = msg.sender_name || msg.senderName || 'Member';
   const className = (isRoot || isAdmin) ? '' : (msg.class_name || msg.className || '');
   const division = (isRoot || isAdmin) ? '' : (msg.division || '');
@@ -175,7 +176,7 @@ export function renderMessageHtml(msg) {
             </div>
             <div class="overflow-hidden">
               <div class="font-bold text-[11px] truncate max-w-[140px] sm:max-w-[200px]" title="${escapeHtml(attachmentName)}">${escapeHtml(attachmentName)}</div>
-              <div class="text-[9px] opacity-80 tabular-nums">${formatFileSize(attachmentSize)} • Lossless</div>
+              <div class="text-[9px] opacity-80 tabular-nums">${formatFileSize(attachmentSize)} • ${isEncrypted ? 'AES-256 • Lossless' : 'Lossless'}</div>
             </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
