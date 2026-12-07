@@ -45,15 +45,17 @@
 
 All commands must be executed from the project root (`/data/data/com.termux/files/home/VidyaSphere`):
 
+> **Termux Wrangler Fix:** On Termux/Android, Node.js `fetch` inside `wrangler` can fail with `fetch failed` due to IPv6 DNS resolution order. Always prefix `wrangler` commands with `NODE_OPTIONS="--dns-result-order=ipv4first"` (e.g., `NODE_OPTIONS="--dns-result-order=ipv4first" wrangler deployments list`).
+
 | Purpose | Command | Notes |
 | :--- | :--- | :--- |
 | **Local Dev Server** | `node dev.js` | Uses Node.js native `DatabaseSync` (`node:sqlite`) on port 8787. Avoids `workerd EPIPE` Termux crash. |
 | **Automated Tests** | `node test.js` | Runs full master verification suite in-memory. Must PASS 100% before any task is complete. |
-| **Experimental / Preview Deploy** | `wrangler deploy --env preview` | Deploys to isolated preview worker (`vidyasphere-preview`). Main URL is NEVER touched. |
-| **Main Production Deploy** | `wrangler deploy` | ONLY executed when user explicitly approves promoting to main. |
-| **D1 Remote Schema** | `wrangler d1 execute vidyasphere-db --remote --file=./schema.sql` | Updates remote production schema when database structure changes. |
-| **D1 Remote Query** | `wrangler d1 execute vidyasphere-db --remote --command="SELECT COUNT(*) FROM profiles"` | Runs ad-hoc read/maintenance query on Cloudflare D1. |
-| **Cloudflare Tail Logs** | `wrangler tail` | Streams live production Worker logs. |
+| **Experimental / Preview Deploy** | `NODE_OPTIONS="--dns-result-order=ipv4first" wrangler deploy --env preview` | Deploys to isolated preview worker (`vidyasphere-preview`). Main URL is NEVER touched. |
+| **Main Production Deploy** | `NODE_OPTIONS="--dns-result-order=ipv4first" wrangler deploy` | ONLY executed when user explicitly approves promoting to main. |
+| **D1 Remote Schema** | `NODE_OPTIONS="--dns-result-order=ipv4first" wrangler d1 execute vidyasphere-db --remote --file=./schema.sql` | Updates remote production schema when database structure changes. |
+| **D1 Remote Query** | `NODE_OPTIONS="--dns-result-order=ipv4first" wrangler d1 execute vidyasphere-db --remote --command="SELECT COUNT(*) FROM profiles"` | Runs ad-hoc read/maintenance query on Cloudflare D1. |
+| **Cloudflare Tail Logs** | `NODE_OPTIONS="--dns-result-order=ipv4first" wrangler tail` | Streams live production Worker logs. |
 
 ---
 
