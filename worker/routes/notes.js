@@ -182,9 +182,9 @@ export async function handleNotesRoutes(request, env, path, method) {
         encIv = keyCheck.encIv;
       }
 
-      // Daily upload limit for direct files: Teachers 20/24h, Students 4/24h
+      // Daily upload limit for direct files: Teachers 20/24h, Students 10/24h
       if (noteType === 'file' && auth.user.role !== 'admin') {
-        const dailyLimit = auth.user.role === 'teacher' ? 20 : 4;
+        const dailyLimit = auth.user.role === 'teacher' ? 20 : 10;
         const uploadCountRow = await env.DB.prepare(
           `SELECT COUNT(*) as count FROM notes
            WHERE uploader_id = ? AND note_type = 'file' AND datetime(created_at) >= datetime('now', '-1 day')`
@@ -199,9 +199,9 @@ export async function handleNotesRoutes(request, env, path, method) {
       }
 
       const rawByteLen = fileBuffer ? fileBuffer.byteLength : 0;
-      const maxAllowedRaw = isEncrypted ? (15 * 1024 * 1024 + 65536) : (15 * 1024 * 1024);
-      if (fileSize > 15 * 1024 * 1024 || rawByteLen > maxAllowedRaw) {
-        return errorResponse('File size exceeds the 15MB limit. Please compress the file or share via a Google Drive link.');
+      const maxAllowedRaw = isEncrypted ? (25 * 1024 * 1024 + 65536) : (25 * 1024 * 1024);
+      if (fileSize > 25 * 1024 * 1024 || rawByteLen > maxAllowedRaw) {
+        return errorResponse('File size exceeds the 25MB limit. Please compress the file or share via a Google Drive link.');
       }
 
       const noteId = generateId('note', 8);
@@ -506,9 +506,9 @@ export async function handleNotesRoutes(request, env, path, method) {
 
       if (replacingAttachment) {
         const rawLen = fileBuffer ? fileBuffer.byteLength : 0;
-        const maxRaw = isEncrypted ? (15 * 1024 * 1024 + 65536) : (15 * 1024 * 1024);
-        if (fileSize > 15 * 1024 * 1024 || rawLen > maxRaw) {
-          return errorResponse('File size exceeds the 15MB limit.', 400);
+        const maxRaw = isEncrypted ? (25 * 1024 * 1024 + 65536) : (25 * 1024 * 1024);
+        if (fileSize > 25 * 1024 * 1024 || rawLen > maxRaw) {
+          return errorResponse('File size exceeds the 25MB limit.', 400);
         }
         if (isEncrypted) {
           const keyCheck = validateEncryptedMetadata(encKey, encIv);

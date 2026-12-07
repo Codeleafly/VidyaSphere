@@ -1,11 +1,14 @@
 /**
- * Phase 7: Zero-Bloat Encrypted Storage & Batch Migration to GitHub Releases
- * - Stage 1 writes AES-256-GCM encrypted + gzipped blobs to D1 staging tables (d1_pending)
- * - Stage 2 cron migrates encrypted blobs to GitHub Releases and purges D1 BLOBs
+ * Phase 7: Zero-Bloat Encrypted Storage, GitHub Releases & Encrypted Repo Archives
+ * - Stage 1 writes files (up to 25MB, chunked) to D1 staging tables (d1_pending) for ~15-25 mins
+ * - Stage 2 cron migrates files to Public GitHub Releases (AES-256-GCM .enc blobs)
+ *   and archives chat messages + audit logs as encrypted .enc.txt files in GitHub repo folders
+ * - Immediately purges migrated BLOBs & archived rows from D1 to minimize Free Tier footprint
  * - Local dev / test fallback: skips GitHub API cleanly when GITHUB_PAT is absent
  */
 
-import { toUint8Array } from './compression.js';
+import { compressData, decompressData, toUint8Array } from './compression.js';
+import { generateId } from '../auth/crypto.js';
 
 function getFetchImpl(env) {
   return env?.GITHUB_FETCH || globalThis.fetch;
@@ -31,6 +34,15 @@ function ghHeaders(pat, extra = {}) {
   };
 }
 
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 /**
  * Validate base64 AES-256-GCM key (32 bytes) and IV (12 bytes).
  */
@@ -51,6 +63,35 @@ export function validateEncryptedMetadata(encKey, encIv) {
   } catch {
     return { error: 'Malformed base64 encryption key or IV' };
   }
+}
+
+/**
+ * Encrypt raw or gzip-compressed bytes with a fresh 256-bit AES-GCM key.
+ * Used for server-side archiving of chat/audit logs and encrypting legacy D1 blobs before public GitHub upload.
+ */
+export async function encryptBytesAesGcm(rawBytes, ensureGzip = true) {
+  let payload = toUint8Array(rawBytes);
+  if (ensureGzip) {
+    const isGzip = payload.length >= 2 && payload[0] === 0x1f && payload[1] === 0x8b;
+    if (!isGzip) {
+      payload = new Uint8Array(await compressData(payload));
+    }
+  }
+
+  const key = await crypto.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt']
+  );
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, payload);
+  const rawKey = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+
+  return {
+    encBytes: new Uint8Array(encBuf),
+    encKey: bytesToBase64(rawKey),
+    encIv: bytesToBase64(iv),
+  };
 }
 
 export async function getActiveAcademicYear(env) {
@@ -97,7 +138,6 @@ export async function getOrCreateRelease(env, tag, releaseName, releaseCache = n
   });
 
   if (res.status === 422) {
-    // Handle concurrent creation race
     res = await fetchImpl(tagUrl, { method: 'GET', headers: ghHeaders(cfg.pat) });
   }
 
@@ -201,11 +241,36 @@ export async function assembleNoteChunks(env, noteId) {
   return combined;
 }
 
+export async function assembleChatAttachmentBytes(env, msgId) {
+  try {
+    const { results: chunks } = await env.DB.prepare(
+      `SELECT chunk_data FROM message_attachment_chunks WHERE message_id = ? ORDER BY chunk_index ASC`
+    ).bind(msgId).all();
+    if (chunks && chunks.length > 0) {
+      const normalized = chunks.map(c => toUint8Array(c.chunk_data));
+      const totalLen = normalized.reduce((sum, ch) => sum + ch.length, 0);
+      const combined = new Uint8Array(totalLen);
+      let offset = 0;
+      for (const ch of normalized) {
+        combined.set(ch, offset);
+        offset += ch.length;
+      }
+      return combined;
+    }
+  } catch { /* fallback to single-row table */ }
+
+  const row = await env.DB.prepare(
+    `SELECT compressed_data FROM message_attachments WHERE message_id = ?`
+  ).bind(msgId).first();
+  if (!row?.compressed_data) return null;
+  return toUint8Array(row.compressed_data);
+}
+
 /**
  * Stage 2 Cron Batch Migration:
- * Moves encrypted d1_pending Notes & Chat Attachments to Public GitHub Releases
+ * Moves d1_pending Notes & Chat Attachments (up to 25MB) to Public GitHub Releases
  * and immediately deletes heavy BLOBs from D1 staging tables.
- * NEVER migrates unencrypted (is_encrypted = 0) items to a public repo.
+ * Any legacy unencrypted D1 item is AES-256-GCM encrypted in-memory before public GitHub upload.
  */
 export async function migratePendingStorageToGitHub(env, options = {}) {
   const cfg = getGitHubConfig(env);
@@ -220,8 +285,9 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
     };
   }
 
-  const maxItems = Math.max(1, Math.min(Number(options.maxItems) || 8, 12));
-  const maxBytes = Number(options.maxBytes) || 25 * 1024 * 1024;
+  const maxItems = Math.max(1, Math.min(Number(options.maxItems) || 15, 25));
+  const maxBytes = Number(options.maxBytes) || 35 * 1024 * 1024;
+  const includeLegacy = options.includeLegacy !== false;
   const academicYear = await getActiveAcademicYear(env);
   const releaseCache = new Map();
 
@@ -232,17 +298,19 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
   let freedBytes = 0;
   const errors = [];
 
-  // 1. Migrate pending encrypted Notes
+  // 1. Migrate pending Notes (encrypted or legacy D1-chunked)
+  const noteFilter = includeLegacy
+    ? `AND (n.is_encrypted = 1 OR EXISTS (SELECT 1 FROM note_files nf WHERE nf.note_id = n.id))`
+    : `AND n.is_encrypted = 1 AND n.enc_key IS NOT NULL AND n.enc_iv IS NOT NULL`;
+
   const { results: pendingNotes } = await env.DB.prepare(`
-    SELECT id, academic_year, file_size, github_asset_id
-    FROM notes
-    WHERE note_type = 'file'
-      AND is_encrypted = 1
-      AND storage_state = 'd1_pending'
-      AND enc_key IS NOT NULL
-      AND enc_iv IS NOT NULL
-      AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
-    ORDER BY created_at ASC
+    SELECT n.id, n.academic_year, n.file_size, n.github_asset_id, n.is_encrypted, n.enc_key, n.enc_iv
+    FROM notes n
+    WHERE n.note_type = 'file'
+      AND n.storage_state = 'd1_pending'
+      ${noteFilter}
+      AND (n.expires_at IS NULL OR datetime(n.expires_at) > datetime('now'))
+    ORDER BY n.is_encrypted DESC, n.created_at ASC
     LIMIT ?
   `).bind(maxItems).all();
 
@@ -251,16 +319,27 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
     if (processedCount > 0 && processedBytes + (note.file_size || 0) > maxBytes) break;
 
     try {
-      const blobBytes = await assembleNoteChunks(env, note.id);
-      if (!blobBytes || blobBytes.byteLength === 0) {
+      const rawD1Bytes = await assembleNoteChunks(env, note.id);
+      if (!rawD1Bytes || rawD1Bytes.byteLength === 0) {
         errors.push(`note:${note.id}:missing_d1_chunks`);
         continue;
+      }
+
+      let uploadBytes = rawD1Bytes;
+      let nextEncKey = note.enc_key;
+      let nextEncIv = note.enc_iv;
+
+      if (note.is_encrypted !== 1 || !nextEncKey || !nextEncIv) {
+        const encrypted = await encryptBytesAesGcm(rawD1Bytes, true);
+        uploadBytes = encrypted.encBytes;
+        nextEncKey = encrypted.encKey;
+        nextEncIv = encrypted.encIv;
       }
 
       const year = note.academic_year || academicYear;
       const tag = `notes-${year}`;
       const release = await getOrCreateRelease(env, tag, `VidyaSphere Study Notes (${year})`, releaseCache);
-      const uploaded = await uploadAssetToRelease(env, release, `note_${note.id}.enc`, blobBytes);
+      const uploaded = await uploadAssetToRelease(env, release, `note_${note.id}.enc`, uploadBytes);
 
       if (note.github_asset_id) {
         await deleteGitHubAsset(env, note.github_asset_id);
@@ -269,38 +348,41 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
       await env.DB.batch([
         env.DB.prepare(
           `UPDATE notes
-           SET storage_state = 'github_release',
+           SET is_encrypted = 1,
+               enc_key = ?,
+               enc_iv = ?,
+               storage_state = 'github_release',
                github_asset_id = ?,
                release_asset_url = ?,
                github_release_tag = ?
            WHERE id = ?`
-        ).bind(uploaded.assetId, uploaded.downloadUrl, tag, note.id),
+        ).bind(nextEncKey, nextEncIv, uploaded.assetId, uploaded.downloadUrl, tag, note.id),
         env.DB.prepare(`DELETE FROM note_files WHERE note_id = ?`).bind(note.id),
       ]);
 
       processedCount++;
-      processedBytes += blobBytes.byteLength;
+      processedBytes += uploadBytes.byteLength;
       migratedNotes++;
-      freedBytes += blobBytes.byteLength;
+      freedBytes += rawD1Bytes.byteLength;
     } catch (err) {
       errors.push(`note:${note.id}:${err.message}`);
     }
   }
 
-  // 2. Migrate pending encrypted Chat Attachments
+  // 2. Migrate pending Chat Attachments
   const remainingSlots = maxItems - processedCount;
   if (remainingSlots > 0) {
+    const chatFilter = includeLegacy
+      ? ``
+      : `AND m.is_encrypted = 1 AND m.enc_key IS NOT NULL AND m.enc_iv IS NOT NULL`;
+
     const { results: pendingChats } = await env.DB.prepare(`
-      SELECT m.id, m.attachment_size, m.github_asset_id, ma.compressed_data
+      SELECT m.id, m.attachment_size, m.github_asset_id, m.is_encrypted, m.enc_key, m.enc_iv
       FROM messages m
-      JOIN message_attachments ma ON ma.message_id = m.id
       WHERE m.has_attachment = 1
-        AND m.is_encrypted = 1
         AND m.storage_state = 'd1_pending'
-        AND m.enc_key IS NOT NULL
-        AND m.enc_iv IS NOT NULL
-        AND datetime(m.created_at) >= datetime('now', '-7 days')
-      ORDER BY m.created_at ASC
+        ${chatFilter}
+      ORDER BY m.is_encrypted DESC, m.created_at ASC
       LIMIT ?
     `).bind(remainingSlots).all();
 
@@ -309,15 +391,26 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
       if (processedCount > 0 && processedBytes + (msg.attachment_size || 0) > maxBytes) break;
 
       try {
-        const blobBytes = toUint8Array(msg.compressed_data);
-        if (!blobBytes || blobBytes.byteLength === 0) {
+        const rawD1Bytes = await assembleChatAttachmentBytes(env, msg.id);
+        if (!rawD1Bytes || rawD1Bytes.byteLength === 0) {
           errors.push(`chat:${msg.id}:missing_d1_blob`);
           continue;
         }
 
+        let uploadBytes = rawD1Bytes;
+        let nextEncKey = msg.enc_key;
+        let nextEncIv = msg.enc_iv;
+
+        if (msg.is_encrypted !== 1 || !nextEncKey || !nextEncIv) {
+          const encrypted = await encryptBytesAesGcm(rawD1Bytes, true);
+          uploadBytes = encrypted.encBytes;
+          nextEncKey = encrypted.encKey;
+          nextEncIv = encrypted.encIv;
+        }
+
         const tag = `chat-${academicYear}`;
         const release = await getOrCreateRelease(env, tag, `VidyaSphere Chat Attachments (${academicYear})`, releaseCache);
-        const uploaded = await uploadAssetToRelease(env, release, `chat_${msg.id}.enc`, blobBytes);
+        const uploaded = await uploadAssetToRelease(env, release, `chat_${msg.id}.enc`, uploadBytes);
 
         if (msg.github_asset_id) {
           await deleteGitHubAsset(env, msg.github_asset_id);
@@ -326,19 +419,23 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
         await env.DB.batch([
           env.DB.prepare(
             `UPDATE messages
-             SET storage_state = 'github_release',
+             SET is_encrypted = 1,
+                 enc_key = ?,
+                 enc_iv = ?,
+                 storage_state = 'github_release',
                  github_asset_id = ?,
                  release_asset_url = ?,
                  github_release_tag = ?
              WHERE id = ?`
-          ).bind(uploaded.assetId, uploaded.downloadUrl, tag, msg.id),
+          ).bind(nextEncKey, nextEncIv, uploaded.assetId, uploaded.downloadUrl, tag, msg.id),
           env.DB.prepare(`DELETE FROM message_attachments WHERE message_id = ?`).bind(msg.id),
+          env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id = ?`).bind(msg.id),
         ]);
 
         processedCount++;
-        processedBytes += blobBytes.byteLength;
+        processedBytes += uploadBytes.byteLength;
         migratedAttachments++;
-        freedBytes += blobBytes.byteLength;
+        freedBytes += rawD1Bytes.byteLength;
       } catch (err) {
         errors.push(`chat:${msg.id}:${err.message}`);
       }
@@ -354,9 +451,264 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
   };
 }
 
+/**
+ * Encrypt JSON payload into a VIDYASPHERE-ENC-V1 .enc.txt document for GitHub Repo storage.
+ */
+export async function encryptPayloadToRepoTxt(payloadObj, meta = {}) {
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(payloadObj));
+  const { encBytes, encKey, encIv } = await encryptBytesAesGcm(jsonBytes, true);
+  const cipherB64 = bytesToBase64(encBytes);
+  const header = [
+    'VIDYASPHERE-ENC-V1',
+    'ALG:AES-256-GCM+GZIP',
+    `TYPE:${meta.type || 'archive'}`,
+    meta.channel ? `CHANNEL:${meta.channel}` : null,
+    `COUNT:${meta.count ?? 0}`,
+    `CREATED:${new Date().toISOString()}`,
+    '',
+    cipherB64,
+  ].filter(v => v !== null).join('\n');
+
+  return { fileText: header, encKey, encIv };
+}
+
+/**
+ * Commit an encrypted .enc.txt file to the GitHub storage repository via Contents API.
+ */
+export async function putRepoEncryptedTxtFile(env, repoPath, fileText, commitMessage) {
+  const cfg = getGitHubConfig(env);
+  if (!cfg.enabled) throw new Error('GITHUB_PAT is not configured');
+
+  const fetchImpl = getFetchImpl(env);
+  const encodedPath = repoPath.split('/').map(encodeURIComponent).join('/');
+  const url = `https://api.github.com/repos/${cfg.repo}/contents/${encodedPath}`;
+  const contentB64 = bytesToBase64(new TextEncoder().encode(fileText));
+
+  const res = await fetchImpl(url, {
+    method: 'PUT',
+    headers: ghHeaders(cfg.pat, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      message: commitMessage,
+      content: contentB64,
+    }),
+  });
+
+  if (!res.ok) {
+    const errTxt = await res.text().catch(() => '');
+    throw new Error(`GitHub contents PUT failed (${res.status}) for ${repoPath}: ${errTxt.slice(0, 200)}`);
+  }
+
+  const data = await res.json();
+  return {
+    sha: data.content?.sha || null,
+    rawUrl: data.content?.download_url || `https://raw.githubusercontent.com/${cfg.repo}/main/${repoPath}`,
+  };
+}
+
+export async function streamRawRepoFile(env, rawUrl) {
+  const fetchImpl = getFetchImpl(env);
+  return await fetchImpl(rawUrl, {
+    method: 'GET',
+    headers: { 'User-Agent': 'VidyaSphere-Edge-Worker/2.1' },
+  });
+}
+
+function formatMessageForArchive(m) {
+  const isRoot = m.is_root_admin === 1 || m.sender_username === 'admin';
+  let reactions = {};
+  try { reactions = m.reactions_json ? JSON.parse(m.reactions_json) : {}; } catch { reactions = {}; }
+  let replyPreview = null;
+  try { replyPreview = m.reply_preview ? JSON.parse(m.reply_preview) : null; } catch { replyPreview = null; }
+
+  return {
+    id: m.id,
+    sender_id: m.sender_id,
+    sender_username: m.sender_username,
+    sender_name: m.sender_name,
+    sender_role: m.sender_role,
+    sender_teacher_type: m.sender_teacher_type || null,
+    class_name: isRoot ? '' : (m.class_name || ''),
+    division: isRoot ? '' : (m.division || ''),
+    roll_number: isRoot ? '' : (m.roll_number || ''),
+    is_root_admin: isRoot ? 1 : 0,
+    channel: m.channel,
+    content: m.content,
+    is_edited: m.is_edited || 0,
+    is_pinned: 0,
+    reply_to_id: m.reply_to_id || null,
+    replyPreview,
+    reactions,
+    has_attachment: m.has_attachment || 0,
+    attachment_name: m.attachment_name || null,
+    attachment_type: m.attachment_type || null,
+    attachment_size: m.attachment_size || 0,
+    is_encrypted: m.is_encrypted || 0,
+    storage_state: m.storage_state || 'none',
+    release_asset_url: m.release_asset_url || null,
+    github_asset_id: m.github_asset_id || null,
+    created_at: m.created_at,
+    updated_at: m.updated_at,
+  };
+}
+
+/**
+ * Offload chat messages & audit logs into encrypted .enc.txt files in GitHub repo (chat/ & audit/ folders)
+ * and delete archived rows from D1 so D1 stays ultra-light long-term.
+ */
+export async function archiveChatAndAuditToGitHub(env, options = {}) {
+  const cfg = getGitHubConfig(env);
+  if (!cfg.enabled) {
+    return {
+      skipped: true,
+      reason: 'GITHUB_PAT not configured (local/offline D1 mode)',
+      archivedMessages: 0,
+      archivedChatFiles: 0,
+      archivedAuditLogs: 0,
+      errors: [],
+    };
+  }
+
+  const forceAll = Boolean(options.forceAll);
+  const stagingAgeMinutes = forceAll ? 0 : Math.max(0, Number(options.stagingAgeMinutes ?? 20));
+  const ageModifier = `-${stagingAgeMinutes} minutes`;
+  let archivedMessages = 0;
+  let archivedChatFiles = 0;
+  let archivedAuditLogs = 0;
+  const errors = [];
+
+  // 1. Archive unpinned chat messages older than stagingAgeMinutes (with no d1_pending attachment)
+  const { results: msgs } = await env.DB.prepare(`
+    SELECT m.id, m.sender_id, m.channel, m.content, m.is_edited, m.reply_to_id, m.reply_preview, m.reactions_json,
+           m.has_attachment, m.attachment_name, m.attachment_type, m.attachment_size,
+           m.is_encrypted, m.storage_state, m.release_asset_url, m.github_asset_id,
+           strftime('%Y-%m-%dT%H:%M:%SZ', m.created_at) as created_at,
+           strftime('%Y-%m-%dT%H:%M:%SZ', m.updated_at) as updated_at,
+           p.username as sender_username, p.full_name as sender_name, p.role as sender_role,
+           p.teacher_type as sender_teacher_type, p.class_name, p.division, p.roll_number, p.is_root_admin
+    FROM messages m
+    JOIN profiles p ON m.sender_id = p.id
+    WHERE m.is_pinned = 0
+      AND (m.has_attachment = 0 OR m.storage_state = 'github_release')
+      AND (? = 1 OR datetime(m.created_at) <= datetime('now', ?))
+    ORDER BY m.channel ASC, m.created_at ASC, m.rowid ASC
+    LIMIT 250
+  `).bind(forceAll ? 1 : 0, ageModifier).all();
+
+  const byChannel = new Map();
+  for (const m of (msgs || [])) {
+    if (!byChannel.has(m.channel)) byChannel.set(m.channel, []);
+    byChannel.get(m.channel).push(m);
+  }
+
+  for (const [channel, channelRows] of byChannel.entries()) {
+    try {
+      const archiveId = generateId('carch', 6);
+      const archiveDate = (channelRows[0].created_at || new Date().toISOString()).slice(0, 10);
+      const safeChannel = channel.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const repoPath = `chat/${safeChannel}/${archiveDate}_${archiveId}.enc.txt`;
+      const formatted = channelRows.map(formatMessageForArchive);
+
+      const { fileText, encKey, encIv } = await encryptPayloadToRepoTxt(
+        { channel, archiveDate, messages: formatted },
+        { type: 'chat', channel, count: formatted.length }
+      );
+
+      const committed = await putRepoEncryptedTxtFile(
+        env,
+        repoPath,
+        fileText,
+        `chore(chat): archive ${formatted.length} encrypted messages for ${safeChannel}`
+      );
+
+      const firstMsgAt = formatted[0].created_at;
+      const lastMsgAt = formatted[formatted.length - 1].created_at;
+
+      const deleteStmts = [];
+      const ids = channelRows.map(r => r.id);
+      for (let i = 0; i < ids.length; i += 40) {
+        const chunkIds = ids.slice(i, i + 40);
+        const ph = chunkIds.map(() => '?').join(',');
+        deleteStmts.push(env.DB.prepare(`DELETE FROM messages WHERE id IN (${ph})`).bind(...chunkIds));
+      }
+
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO chat_archives (id, channel, archive_date, repo_path, github_sha, raw_url, enc_key, enc_iv, message_count, first_msg_at, last_msg_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(archiveId, channel, archiveDate, repoPath, committed.sha, committed.rawUrl, encKey, encIv, formatted.length, firstMsgAt, lastMsgAt),
+        ...deleteStmts,
+      ]);
+
+      archivedMessages += formatted.length;
+      archivedChatFiles++;
+    } catch (err) {
+      errors.push(`chat_archive:${channel}:${err.message}`);
+    }
+  }
+
+  // 2. Archive audit_logs older than stagingAgeMinutes (or all on forceAll)
+  try {
+    const { results: logs } = await env.DB.prepare(`
+      SELECT l.id, l.action, l.actor_id, l.details,
+             strftime('%Y-%m-%dT%H:%M:%SZ', l.created_at) as created_at,
+             p.username as actor_username, p.full_name as actor_name
+      FROM audit_logs l
+      LEFT JOIN profiles p ON l.actor_id = p.id
+      WHERE (? = 1 OR datetime(l.created_at) <= datetime('now', ?))
+      ORDER BY l.created_at ASC, l.rowid ASC
+      LIMIT 250
+    `).bind(forceAll ? 1 : 0, ageModifier).all();
+
+    if (logs && logs.length > 0) {
+      const archiveId = generateId('aarch', 6);
+      const archiveDate = (logs[0].created_at || new Date().toISOString()).slice(0, 10);
+      const repoPath = `audit/${archiveDate}_${archiveId}.enc.txt`;
+
+      const { fileText, encKey, encIv } = await encryptPayloadToRepoTxt(
+        { archiveDate, logs },
+        { type: 'audit', count: logs.length }
+      );
+      const committed = await putRepoEncryptedTxtFile(
+        env,
+        repoPath,
+        fileText,
+        `chore(audit): archive ${logs.length} encrypted audit logs`
+      );
+
+      const deleteStmts = [];
+      const logIds = logs.map(l => l.id);
+      for (let i = 0; i < logIds.length; i += 40) {
+        const chunkIds = logIds.slice(i, i + 40);
+        const ph = chunkIds.map(() => '?').join(',');
+        deleteStmts.push(env.DB.prepare(`DELETE FROM audit_logs WHERE id IN (${ph})`).bind(...chunkIds));
+      }
+
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO audit_archives (id, archive_date, repo_path, github_sha, raw_url, enc_key, enc_iv, log_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(archiveId, archiveDate, repoPath, committed.sha, committed.rawUrl, encKey, encIv, logs.length),
+        ...deleteStmts,
+      ]);
+
+      archivedAuditLogs = logs.length;
+    }
+  } catch (err) {
+    errors.push(`audit_archive:${err.message}`);
+  }
+
+  return {
+    skipped: false,
+    archivedMessages,
+    archivedChatFiles,
+    archivedAuditLogs,
+    errors,
+  };
+}
+
 export async function getStorageStats(env) {
   const cfg = getGitHubConfig(env);
-  const [notesPending, notesGh, notesDrive, noteChunks, chatPending, chatGh, chatRows] = await Promise.all([
+  const [notesPending, notesGh, notesDrive, noteChunks, chatPending, chatGh, chatRows, chatChunks, msgsInD1, chatArchCnt, auditInD1, auditArchCnt] = await Promise.all([
     env.DB.prepare(`SELECT COUNT(*) as c FROM notes WHERE note_type = 'file' AND storage_state = 'd1_pending'`).first(),
     env.DB.prepare(`SELECT COUNT(*) as c FROM notes WHERE note_type = 'file' AND storage_state = 'github_release'`).first(),
     env.DB.prepare(`SELECT COUNT(*) as c FROM notes WHERE note_type = 'drive_link'`).first(),
@@ -364,6 +716,11 @@ export async function getStorageStats(env) {
     env.DB.prepare(`SELECT COUNT(*) as c FROM messages WHERE has_attachment = 1 AND storage_state = 'd1_pending'`).first(),
     env.DB.prepare(`SELECT COUNT(*) as c FROM messages WHERE has_attachment = 1 AND storage_state = 'github_release'`).first(),
     env.DB.prepare(`SELECT COUNT(*) as c FROM message_attachments`).first(),
+    env.DB.prepare(`SELECT COUNT(*) as c FROM message_attachment_chunks`).first().catch(() => ({ c: 0 })),
+    env.DB.prepare(`SELECT COUNT(*) as c FROM messages`).first(),
+    env.DB.prepare(`SELECT COALESCE(SUM(message_count), 0) as msgs, COUNT(*) as files FROM chat_archives`).first().catch(() => ({ msgs: 0, files: 0 })),
+    env.DB.prepare(`SELECT COUNT(*) as c FROM audit_logs`).first(),
+    env.DB.prepare(`SELECT COALESCE(SUM(log_count), 0) as logs, COUNT(*) as files FROM audit_archives`).first().catch(() => ({ logs: 0, files: 0 })),
   ]);
 
   return {
@@ -378,7 +735,17 @@ export async function getStorageStats(env) {
     chatAttachments: {
       d1Pending: chatPending?.c || 0,
       githubRelease: chatGh?.c || 0,
-      d1BlobsRemaining: chatRows?.c || 0,
+      d1BlobsRemaining: (chatRows?.c || 0) + (chatChunks?.c || 0),
+    },
+    chatArchives: {
+      messagesInD1: msgsInD1?.c || 0,
+      archivedMessages: chatArchCnt?.msgs || 0,
+      archiveFiles: chatArchCnt?.files || 0,
+    },
+    auditArchives: {
+      logsInD1: auditInD1?.c || 0,
+      archivedLogs: auditArchCnt?.logs || 0,
+      archiveFiles: auditArchCnt?.files || 0,
     },
   };
 }

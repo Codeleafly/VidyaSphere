@@ -3,8 +3,14 @@
  */
 
 import { errorResponse, successResponse, corsHeaders } from '../../utils/response.js';
-import { compressData, decompressData, toUint8Array, parseUtcTimestamp } from '../../utils/compression.js';
-import { validateEncryptedMetadata, deleteGitHubAsset, streamGitHubReleaseAsset } from '../../utils/githubStorage.js';
+import { compressData, decompressData, toUint8Array } from '../../utils/compression.js';
+import {
+  validateEncryptedMetadata,
+  deleteGitHubAsset,
+  streamGitHubReleaseAsset,
+  assembleChatAttachmentBytes,
+  streamRawRepoFile,
+} from '../../utils/githubStorage.js';
 import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
 import { canTeacherModerateChannel, isRootAdminAccount } from '../../utils/teacherScope.js';
@@ -119,7 +125,6 @@ export async function handleMessageRoutes(request, env, path, method) {
         FROM messages m
         JOIN profiles p ON m.sender_id = p.id
         WHERE m.channel IN (${placeholders})
-          AND datetime(m.created_at) >= datetime('now', '-7 days')
           AND datetime(m.created_at) > datetime(?)
         ORDER BY m.created_at ASC, m.rowid ASC LIMIT 100
       `).bind(...matchChannels, since).all();
@@ -137,7 +142,6 @@ export async function handleMessageRoutes(request, env, path, method) {
         FROM messages m
         JOIN profiles p ON m.sender_id = p.id
         WHERE m.channel IN (${placeholders})
-          AND datetime(m.created_at) >= datetime('now', '-7 days')
           AND (m.content LIKE ? OR p.full_name LIKE ? OR m.attachment_name LIKE ?)
         ORDER BY m.created_at DESC, m.rowid DESC LIMIT 80
       `).bind(...matchChannels, `%${search}%`, `%${search}%`, `%${search}%`).all();
@@ -154,7 +158,7 @@ export async function handleMessageRoutes(request, env, path, method) {
                p.teacher_type as sender_teacher_type, p.class_name, p.division, p.roll_number, p.is_root_admin
         FROM messages m
         JOIN profiles p ON m.sender_id = p.id
-        WHERE m.channel IN (${placeholders}) AND datetime(m.created_at) >= datetime('now', '-7 days')
+        WHERE m.channel IN (${placeholders})
         ORDER BY m.created_at DESC, m.rowid DESC LIMIT 80
       `).bind(...matchChannels).all();
       messages = (results || []).reverse().map(sanitizeMessageRow);
@@ -168,11 +172,26 @@ export async function handleMessageRoutes(request, env, path, method) {
       JOIN profiles p ON m.sender_id = p.id
       WHERE m.channel IN (${placeholders})
         AND m.is_pinned = 1
-        AND datetime(m.created_at) >= datetime('now', '-7 days')
       ORDER BY m.created_at DESC LIMIT 8
     `).bind(...matchChannels).all();
 
-    return successResponse({ messages, pinnedMessages: pinnedMessages || [] });
+    let archives = [];
+    if (!since) {
+      try {
+        const { results: archRows } = await env.DB.prepare(`
+          SELECT id, channel, archive_date as archiveDate, repo_path as repoPath, raw_url as rawUrl,
+                 enc_key as encKey, enc_iv as encIv, message_count as messageCount,
+                 first_msg_at as firstMsgAt, last_msg_at as lastMsgAt
+          FROM chat_archives
+          WHERE channel IN (${placeholders})
+          ORDER BY last_msg_at DESC, created_at DESC
+          LIMIT 25
+        `).bind(...matchChannels).all();
+        archives = archRows || [];
+      } catch { archives = []; }
+    }
+
+    return successResponse({ messages, pinnedMessages: pinnedMessages || [], archives });
   }
 
   // POST /api/chat/messages
@@ -231,9 +250,9 @@ export async function handleMessageRoutes(request, env, path, method) {
       }
 
       const rawLen = fileBuffer ? fileBuffer.byteLength : 0;
-      const maxRaw = isEncrypted ? (15 * 1024 * 1024 + 65536) : (15 * 1024 * 1024);
-      if (fileSize > 15 * 1024 * 1024 || rawLen > maxRaw) {
-        return errorResponse('Chat file attachment exceeds the 15MB limit. For large textbooks, use Google Drive in the Notes section.', 400);
+      const maxRaw = isEncrypted ? (25 * 1024 * 1024 + 65536) : (25 * 1024 * 1024);
+      if (fileSize > 25 * 1024 * 1024 || rawLen > maxRaw) {
+        return errorResponse('Chat file attachment exceeds the 25MB limit. For large textbooks, use Google Drive in the Notes section.', 400);
       }
 
       if (fileBuffer && isEncrypted) {
@@ -358,14 +377,24 @@ export async function handleMessageRoutes(request, env, path, method) {
 
       if (fileBuffer) {
         try {
-          // Phase 7: Client-encrypted blobs are stored verbatim in D1 staging buffer (0 Worker CPU load)
+          // Phase 7: Store in 60KB D1 staging chunks so attachments up to 25MB never exceed D1 row limits
           const bytesToStore = isEncrypted
             ? toUint8Array(fileBuffer)
             : new Uint8Array(await compressData(fileBuffer));
-          await env.DB.prepare(`
-            INSERT INTO message_attachments (message_id, file_name, file_type, file_size, compressed_data)
-            VALUES (?, ?, ?, ?, ?)
-          `).bind(msgId, fileName, fileType, fileSize, bytesToStore).run();
+
+          const CHUNK_SIZE = 60000;
+          const chunkQueries = [];
+          let chunkIdx = 0;
+          for (let i = 0; i < bytesToStore.length; i += CHUNK_SIZE) {
+            const slice = bytesToStore.slice(i, i + CHUNK_SIZE);
+            chunkQueries.push(
+              env.DB.prepare(`INSERT INTO message_attachment_chunks (message_id, chunk_index, chunk_data) VALUES (?, ?, ?)`)
+                .bind(msgId, chunkIdx++, slice)
+            );
+          }
+          for (let i = 0; i < chunkQueries.length; i += 20) {
+            await env.DB.batch(chunkQueries.slice(i, i + 20));
+          }
         } catch (attErr) {
           await env.DB.prepare(`DELETE FROM messages WHERE id = ?`).bind(msgId).run().catch(() => {});
           return errorResponse(`Attachment storage failed: ${attErr.message}`, 500);
@@ -501,12 +530,6 @@ export async function handleMessageRoutes(request, env, path, method) {
         return errorResponse('Forbidden: You can only edit your own messages', 403);
       }
 
-      const createdAt = parseUtcTimestamp(existing.created_at);
-      const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
-      if (createdAt < sevenDaysAgo) {
-        return errorResponse('Expired messages older than 7 days cannot be edited', 400);
-      }
-
       const trimmed = content.trim();
       await env.DB.prepare(`
         UPDATE messages SET content = ?, is_edited = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?
@@ -640,6 +663,7 @@ export async function handleMessageRoutes(request, env, path, method) {
       }
 
       await env.DB.batch([
+        env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id = ?`).bind(msgId),
         env.DB.prepare(`DELETE FROM message_attachments WHERE message_id = ?`).bind(msgId),
         env.DB.prepare(`DELETE FROM messages WHERE id = ?`).bind(msgId)
       ]);
@@ -654,6 +678,38 @@ export async function handleMessageRoutes(request, env, path, method) {
       return successResponse({ id: msgId }, 'Message deleted successfully');
     } catch (err) {
       return errorResponse(`Message deletion failed: ${err.message}`, 500);
+    }
+  }
+
+  // GET /api/chat/archives/:archiveId/raw - Stream encrypted .enc.txt chat archive from GitHub Repo
+  if (path.startsWith('/api/chat/archives/') && path.endsWith('/raw') && method === 'GET') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    const archiveId = path.split('/')[4];
+    const archive = await env.DB.prepare(`SELECT * FROM chat_archives WHERE id = ?`).bind(archiveId).first();
+    if (!archive) return errorResponse('Chat archive not found', 404);
+
+    if (archive.channel.startsWith('dm_') || archive.channel.startsWith('grp_')) {
+      const access = await verifyChannelReadAccess(env, archive.channel, auth.user);
+      if (access.error) return access.error;
+    }
+
+    try {
+      const ghRes = await streamRawRepoFile(env, archive.raw_url);
+      if (!ghRes.ok) {
+        return errorResponse(`Failed to fetch encrypted archive (${ghRes.status})`, 502);
+      }
+      const txt = await ghRes.text();
+      return new Response(txt, {
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+          ...corsHeaders(),
+        },
+      });
+    } catch (err) {
+      return errorResponse(`Archive stream error: ${err.message}`, 500);
     }
   }
 
@@ -722,10 +778,9 @@ export async function handleMessageRoutes(request, env, path, method) {
         }
       }
 
-      const attachment = await env.DB.prepare(`SELECT * FROM message_attachments WHERE message_id = ?`).bind(msgId).first();
-      if (!attachment) return errorResponse('Encrypted attachment not found or already purged', 404);
+      const u8 = await assembleChatAttachmentBytes(env, msgId);
+      if (!u8 || u8.byteLength === 0) return errorResponse('Encrypted attachment not found or already purged', 404);
 
-      const u8 = toUint8Array(attachment.compressed_data);
       return new Response(u8, {
         headers: {
           'Content-Type': 'application/octet-stream',
@@ -737,20 +792,18 @@ export async function handleMessageRoutes(request, env, path, method) {
       });
     }
 
-    const attachment = await env.DB.prepare(`SELECT * FROM message_attachments WHERE message_id = ?`).bind(msgId).first();
-    if (!attachment) return errorResponse('File attachment not found or already purged', 404);
+    const legacyBytes = await assembleChatAttachmentBytes(env, msgId);
+    if (!legacyBytes || legacyBytes.byteLength === 0) return errorResponse('File attachment not found or already purged', 404);
 
     try {
-      const u8 = toUint8Array(attachment.compressed_data);
+      const u8 = toUint8Array(legacyBytes);
       const isGzip = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
       const outputBuffer = isGzip ? await decompressData(u8.buffer) : u8.buffer;
 
-      const attFilename = (attachment.file_name || cleanFilename).replace(/[^a-zA-Z0-9._-]/g, '_');
-
       return new Response(outputBuffer, {
         headers: {
-          'Content-Type': attachment.file_type || 'application/octet-stream',
-          'Content-Disposition': `inline; filename="${attFilename}"`,
+          'Content-Type': msg.attachment_type || 'application/octet-stream',
+          'Content-Disposition': `inline; filename="${cleanFilename}"`,
           'Cache-Control': 'public, max-age=86400',
           ...corsHeaders(),
         }

@@ -140,3 +140,25 @@ export function triggerBlobDownload(blob, filename) {
   a.remove();
   setTimeout(() => window.URL.revokeObjectURL(url), 1500);
 }
+
+/**
+ * Fetch and decrypt a VIDYASPHERE-ENC-V1 .enc.txt archive from GitHub Repo in browser memory.
+ */
+export async function fetchAndDecryptRepoArchive(archive, token) {
+  if (!archive?.id || !archive?.encKey || !archive?.encIv) return null;
+  if (!canClientEncrypt()) return null;
+
+  const res = await fetch(`/api/chat/archives/${encodeURIComponent(archive.id)}/raw`, {
+    headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch encrypted archive (${res.status})`);
+  }
+
+  const txt = await res.text();
+  const splitIdx = txt.indexOf('\n\n');
+  const cipherB64 = (splitIdx !== -1 ? txt.slice(splitIdx + 2) : txt).trim();
+  const cipherBytes = base64ToBytes(cipherB64);
+  const plainBuf = await decryptAndDecompressBuffer(cipherBytes.buffer, archive.encKey, archive.encIv);
+  return JSON.parse(new TextDecoder().decode(plainBuf));
+}

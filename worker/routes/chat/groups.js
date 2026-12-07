@@ -303,7 +303,9 @@ export async function handleGroupRoutes(request, env, path, method) {
     }
 
     await env.DB.batch([
+      env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`).bind(`grp_${groupId}`),
       env.DB.prepare(`DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`).bind(`grp_${groupId}`),
+      env.DB.prepare(`DELETE FROM chat_archives WHERE channel = ?`).bind(`grp_${groupId}`),
       env.DB.prepare(`DELETE FROM group_members WHERE group_id = ?`).bind(groupId),
       env.DB.prepare(`DELETE FROM messages WHERE channel = ?`).bind(`grp_${groupId}`),
       env.DB.prepare(`DELETE FROM chat_groups WHERE id = ?`).bind(groupId)

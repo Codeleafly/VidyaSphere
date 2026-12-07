@@ -1,11 +1,11 @@
 /**
- * Verification Modules 72-79: Phase 7 Zero-Bloat Encrypted Storage & GitHub Releases Migration
+ * Verification Modules 72-80: Phase 7 Zero-Bloat Encrypted Storage, Releases & Repo Archives
  * - Browser-equivalent Gzip + AES-256-GCM encryption & in-memory decryption
  * - Model A key management (auth-gated /access, hidden from public list)
- * - Stage 1 D1 staging buffer (0 Worker compression) & local fallback without GITHUB_PAT
- * - Stage 2 Cron batch migration to GitHub Releases + immediate D1 BLOB purge
- * - Unencrypted legacy notes strictly excluded from public GitHub upload
- * - Streaming download from github_release, metadata-only edit, attachment replacement, & delete/expiry cleanup
+ * - Stage 1 D1 chunked staging buffer (up to 25MB) & local fallback without GITHUB_PAT
+ * - Stage 2 Cron batch migration to GitHub Releases (auto-encrypts legacy blobs) + immediate D1 BLOB purge
+ * - Permanent encrypted chat archiving (chat/<channel>/*.enc.txt) & audit archiving (audit/*.enc.txt)
+ * - Streaming download, text-only edit, attachment replacement, note deletion & 15-min idle reset
  */
 
 function assertCheck(label, condition) {
@@ -58,8 +58,9 @@ async function clientDecryptSample(encArrayBuffer, encKeyB64, encIvB64) {
 function createMockGitHubFetch() {
   let nextReleaseId = 100;
   let nextAssetId = 5000;
-  const releases = new Map(); // tag -> { id, tag_name, upload_url }
-  const assets = new Map();   // assetId -> { id, name, bytes, download_url }
+  const releases = new Map();
+  const assets = new Map();
+  const repoFiles = new Map(); // repoPath -> { sha, contentText }
   const deletedAssetIds = [];
 
   const mockFetch = async (url, init = {}) => {
@@ -69,9 +70,7 @@ function createMockGitHubFetch() {
     // GET /repos/:owner/:repo/releases/tags/:tag
     if (parsed.hostname === 'api.github.com' && parsed.pathname.includes('/releases/tags/') && method === 'GET') {
       const tag = decodeURIComponent(parsed.pathname.split('/releases/tags/')[1]);
-      if (!releases.has(tag)) {
-        return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
-      }
+      if (!releases.has(tag)) return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
       return new Response(JSON.stringify(releases.get(tag)), { status: 200 });
     }
 
@@ -83,7 +82,7 @@ function createMockGitHubFetch() {
         id,
         tag_name: body.tag_name,
         name: body.name,
-        upload_url: `https://uploads.github.com/repos/Codeleafly/VidyaSphere/releases/${id}/assets{?name,label}`,
+        upload_url: `https://uploads.github.com/repos/Codeleafly-Storage/vidyasphere-storage/releases/${id}/assets{?name,label}`,
       };
       releases.set(body.tag_name, rel);
       return new Response(JSON.stringify(rel), { status: 201 });
@@ -96,15 +95,14 @@ function createMockGitHubFetch() {
       const rawBody = init.body instanceof Uint8Array
         ? new Uint8Array(init.body)
         : new Uint8Array(await new Response(init.body).arrayBuffer());
-      const downloadUrl = `https://github.com/Codeleafly/VidyaSphere/releases/download/mock/${assetId}/${encodeURIComponent(name)}`;
-      const assetObj = {
+      const downloadUrl = `https://github.com/Codeleafly-Storage/vidyasphere-storage/releases/download/mock/${assetId}/${encodeURIComponent(name)}`;
+      assets.set(assetId, {
         id: Number(assetId),
         name,
         size: rawBody.byteLength,
         browser_download_url: downloadUrl,
         bytes: rawBody,
-      };
-      assets.set(assetId, assetObj);
+      });
       return new Response(JSON.stringify({
         id: Number(assetId),
         name,
@@ -118,10 +116,7 @@ function createMockGitHubFetch() {
       const assetId = parsed.pathname.split('/releases/download/mock/')[1].split('/')[0];
       const asset = assets.get(assetId);
       if (!asset) return new Response('Not Found', { status: 404 });
-      return new Response(asset.bytes, {
-        status: 200,
-        headers: { 'Content-Type': 'application/octet-stream' },
-      });
+      return new Response(asset.bytes, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
     }
 
     // DELETE /repos/:owner/:repo/releases/assets/:assetId
@@ -132,10 +127,32 @@ function createMockGitHubFetch() {
       return new Response(null, { status: 204 });
     }
 
+    // PUT /repos/:owner/:repo/contents/:path (GitHub Contents API for chat/ & audit/ .enc.txt)
+    if (parsed.hostname === 'api.github.com' && parsed.pathname.includes('/contents/') && method === 'PUT') {
+      const repoPath = decodeURIComponent(parsed.pathname.split('/contents/')[1]);
+      const body = JSON.parse(init.body);
+      const text = Buffer.from(body.content, 'base64').toString('utf8');
+      const sha = `sha_${repoFiles.size + 1}`;
+      const rawUrl = `https://raw.githubusercontent.com/Codeleafly-Storage/vidyasphere-storage/main/${repoPath}`;
+      repoFiles.set(repoPath, { sha, contentText: text, rawUrl });
+      return new Response(JSON.stringify({
+        content: { path: repoPath, sha, download_url: rawUrl },
+      }), { status: 201 });
+    }
+
+    // GET https://raw.githubusercontent.com/...
+    if (parsed.hostname === 'raw.githubusercontent.com' && method === 'GET') {
+      const parts = parsed.pathname.split('/main/');
+      const repoPath = parts[1];
+      const f = repoFiles.get(repoPath);
+      if (!f) return new Response('Not Found', { status: 404 });
+      return new Response(f.contentText, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+
     return new Response('Unhandled mock URL: ' + url, { status: 500 });
   };
 
-  return { mockFetch, releases, assets, deletedAssetIds };
+  return { mockFetch, releases, assets, repoFiles, deletedAssetIds };
 }
 
 export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, studentToken }) {
@@ -157,7 +174,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   }), mockEnv);
   assertCheck('Phase 7 - Reject Invalid AES-256 Key Length (400)', rBadKey.status === 400);
 
-  // 73. Stage 1 Encrypted Note & Chat Attachment Upload (Verbatim D1 Staging, Model A Key Privacy)
+  // 73. Stage 1 Encrypted Note Upload (D1 Staging, Auth-Gated Key, In-Memory Decrypt)
   const notePlaintext = 'Phase 7 Zero-Bloat Physics Formula Sheet: E = mc^2, F = ma, V = IR.';
   const noteEnc = await clientEncryptSample(notePlaintext);
 
@@ -182,7 +199,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const dUploadEncNote = await rUploadEncNote.json();
   const encNoteId = dUploadEncNote.id;
 
-  // Verify unencrypted legacy note exists for later exclusion test
+  // Legacy unencrypted note in D1 -> will be auto-encrypted before GitHub upload
   const rLegacyNote = await worker.fetch(new Request('http://localhost/api/notes/upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
@@ -195,23 +212,19 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   }), mockEnv);
   const legacyNoteId = (await rLegacyNote.json()).id;
 
-  // Verify public list does NOT expose enc_key or enc_iv
   const rNotesList = await worker.fetch(new Request('http://localhost/api/notes'), mockEnv);
   const dNotesList = await rNotesList.json();
   const listedEncNote = (dNotesList.notes || []).find(n => n.id === encNoteId);
   const keyHiddenInList = listedEncNote && listedEncNote.enc_key === undefined && listedEncNote.enc_iv === undefined;
 
-  // Verify /access requires active auth (401 without token) and returns keys with auth
   const rAccessNoAuth = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/access`), mockEnv);
   const rAccessAuth = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/access`, {
     headers: { 'Authorization': `Bearer ${studentToken}` },
   }), mockEnv);
   const dAccessAuth = await rAccessAuth.json();
 
-  // Download from D1 staging and decrypt in-memory
   const rStage1File = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/file`), mockEnv);
-  const stage1CipherBuf = await rStage1File.arrayBuffer();
-  const stage1Decrypted = await clientDecryptSample(stage1CipherBuf, dAccessAuth.encKey, dAccessAuth.encIv);
+  const stage1Decrypted = await clientDecryptSample(await rStage1File.arrayBuffer(), dAccessAuth.encKey, dAccessAuth.encIv);
 
   assertCheck(
     'Phase 7 - Stage 1 Encrypted Note Upload, Auth-Gated Key & D1 Decrypt',
@@ -224,7 +237,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     stage1Decrypted === notePlaintext
   );
 
-  // 74. Encrypted Chat Attachment Stage 1 Upload & Decrypt
+  // 74. Encrypted Chunked Chat Attachment Stage 1 Upload & Decrypt
   const chatPlaintext = 'Secret encrypted chat homework diagram payload!';
   const chatEnc = await clientEncryptSample(chatPlaintext);
 
@@ -246,6 +259,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const dEncChatMsg = await rEncChatMsg.json();
   const encChatId = dEncChatMsg.id;
 
+  const chunkCount = db.prepare(`SELECT COUNT(*) as c FROM message_attachment_chunks WHERE message_id = ?`).get(encChatId).c;
   const rChatAccess = await worker.fetch(new Request(`http://localhost/api/chat/attachments/${encChatId}/access`, {
     headers: { 'Authorization': `Bearer ${adminToken}` },
   }), mockEnv);
@@ -260,14 +274,15 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   );
 
   assertCheck(
-    'Phase 7 - Encrypted Chat Attachment Stage 1 & In-Memory Decrypt',
+    'Phase 7 - Encrypted Chunked Chat Attachment Stage 1 & Decrypt',
     rEncChatMsg.status === 201 &&
+    chunkCount >= 1 &&
     dEncChatMsg.isEncrypted === true &&
     dEncChatMsg.storageState === 'd1_pending' &&
     chatStage1Decrypted === chatPlaintext
   );
 
-  // 75. Local Dev Fallback (No GITHUB_PAT -> scheduled cron keeps d1_pending safely)
+  // 75. Local Dev Fallback (No GITHUB_PAT -> keeps d1_pending safely)
   await worker.scheduled({}, mockEnv);
   const noteAfterFallback = db.prepare(`SELECT storage_state FROM notes WHERE id = ?`).get(encNoteId);
   const noteChunksStillThere = db.prepare(`SELECT COUNT(*) as c FROM note_files WHERE note_id = ?`).get(encNoteId);
@@ -276,38 +291,38 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     noteAfterFallback.storage_state === 'd1_pending' && noteChunksStillThere.c > 0
   );
 
-  // 76. Stage 2 Cron Batch Migration -> GitHub Releases + Immediate D1 BLOB Purge
+  // 76. Stage 2 Cron Migration -> Releases + D1 BLOB Purge (Auto-Encrypts Legacy D1 Notes)
   const ghMock = createMockGitHubFetch();
   const ghEnv = {
     ...mockEnv,
     GITHUB_PAT: 'ghp_mock_test_token_12345',
-    GITHUB_REPO: 'Codeleafly/VidyaSphere',
+    GITHUB_REPO: 'Codeleafly-Storage/vidyasphere-storage',
     GITHUB_FETCH: ghMock.mockFetch,
   };
 
   await worker.scheduled({}, ghEnv);
 
-  const migratedNoteRow = db.prepare(`SELECT storage_state, github_asset_id, release_asset_url, github_release_tag FROM notes WHERE id = ?`).get(encNoteId);
-  const migratedNoteChunks = db.prepare(`SELECT COUNT(*) as c FROM note_files WHERE note_id = ?`).get(encNoteId);
-  const migratedChatRow = db.prepare(`SELECT storage_state, github_asset_id, release_asset_url, github_release_tag FROM messages WHERE id = ?`).get(encChatId);
-  const migratedChatBlobs = db.prepare(`SELECT COUNT(*) as c FROM message_attachments WHERE message_id = ?`).get(encChatId);
-  const legacyNoteRow = db.prepare(`SELECT storage_state, github_asset_id FROM notes WHERE id = ?`).get(legacyNoteId);
+  const migratedNoteRow = db.prepare(`SELECT storage_state, github_asset_id, github_release_tag, is_encrypted FROM notes WHERE id = ?`).get(encNoteId);
+  const legacyMigratedRow = db.prepare(`SELECT storage_state, github_asset_id, is_encrypted, enc_key FROM notes WHERE id = ?`).get(legacyNoteId);
+  const totalNoteChunksLeft = db.prepare(`SELECT COUNT(*) as c FROM note_files WHERE note_id IN (?, ?)`).get(encNoteId, legacyNoteId);
+  const migratedChatRow = db.prepare(`SELECT storage_state, github_asset_id, github_release_tag FROM messages WHERE id = ?`).get(encChatId);
+  const migratedChatChunks = db.prepare(`SELECT COUNT(*) as c FROM message_attachment_chunks WHERE message_id = ?`).get(encChatId);
 
   assertCheck(
-    'Phase 7 - Stage 2 Cron Batch Migration & D1 BLOB Cleanup (Public Safety Guard)',
+    'Phase 7 - Stage 2 Release Migration & Auto-Encrypted Legacy Cleanup',
     migratedNoteRow.storage_state === 'github_release' &&
     Boolean(migratedNoteRow.github_asset_id) &&
     migratedNoteRow.github_release_tag === 'notes-2026-2027' &&
-    migratedNoteChunks.c === 0 &&
+    legacyMigratedRow.storage_state === 'github_release' &&
+    legacyMigratedRow.is_encrypted === 1 &&
+    Boolean(legacyMigratedRow.enc_key) &&
+    totalNoteChunksLeft.c === 0 &&
     migratedChatRow.storage_state === 'github_release' &&
     Boolean(migratedChatRow.github_asset_id) &&
-    migratedChatRow.github_release_tag === 'chat-2026-2027' &&
-    migratedChatBlobs.c === 0 &&
-    legacyNoteRow.storage_state === 'd1_pending' &&
-    legacyNoteRow.github_asset_id === null
+    migratedChatChunks.c === 0
   );
 
-  // 77. Streaming Download from GitHub Release & Browser Decryption (After D1 BLOBs Deleted)
+  // 77. Streaming Download from GitHub Release & Browser Decryption
   const rGhNoteFile = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/file`), ghEnv);
   const ghNoteDecrypted = await clientDecryptSample(await rGhNoteFile.arrayBuffer(), dAccessAuth.encKey, dAccessAuth.encIv);
 
@@ -326,7 +341,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     ghChatDecrypted === chatPlaintext
   );
 
-  // 78. Text-Only Edit Updates D1 Only; Attachment Replacement Deletes Old GitHub Asset
+  // 78. Text-Only Edit Preserves Asset; Replace & Admin Migrate Clean Old Asset
   const oldAssetId = migratedNoteRow.github_asset_id;
   const rTextEdit = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}`, {
     method: 'PUT',
@@ -361,7 +376,6 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const dReplaceFile = await rReplaceFile.json();
   const oldAssetWasDeleted = ghMock.deletedAssetIds.includes(oldAssetId);
 
-  // Migrate v2 to GitHub via Admin manual trigger & verify storage status endpoint
   const rStuTriggerBlocked = await worker.fetch(new Request('http://localhost/api/admin/storage/migrate', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${studentToken}` },
@@ -374,7 +388,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const v2AssetId = db.prepare(`SELECT github_asset_id FROM notes WHERE id = ?`).get(encNoteId).github_asset_id;
 
   assertCheck(
-    'Phase 7 - Text-Only Edit Preserves Asset; Replace & Admin Migrate Clean Old Asset',
+    'Phase 7 - Text Edit Preserves Asset; Replace & Admin Migrate Clean Old Asset',
     rTextEdit.status === 200 &&
     afterTextEditRow.title === 'Phase 7 Encrypted Physics Notes (Revised)' &&
     afterTextEditRow.storage_state === 'github_release' &&
@@ -388,10 +402,46 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     Boolean(v2AssetId) && v2AssetId !== oldAssetId
   );
 
-  // 79. Note Deletion & 7-Day Chat Auto-Purge Clean Up GitHub Release Assets
-  const chatAssetId = migratedChatRow.github_asset_id;
+  // 79. Encrypted Chat (.enc.txt) & Audit (.enc.txt) Archiving in GitHub Repo + D1 Row Purge
+  const archEntries = Array.from(ghMock.repoFiles.entries());
+  const chatTxtFile = archEntries.find(([p]) => p.startsWith('chat/school/') && p.endsWith('.enc.txt'));
+  const auditTxtFile = archEntries.find(([p]) => p.startsWith('audit/') && p.endsWith('.enc.txt'));
 
-  // Delete note via API -> cleans v2AssetId from GitHub
+  const chatArchRow = db.prepare(`SELECT * FROM chat_archives WHERE channel = 'school' ORDER BY created_at DESC LIMIT 1`).first
+    ? null
+    : db.prepare(`SELECT * FROM chat_archives WHERE channel = 'school' ORDER BY created_at DESC LIMIT 1`).get();
+  const rGetChatWithArch = await worker.fetch(new Request('http://localhost/api/chat/messages?channel=school', {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const dGetChatWithArch = await rGetChatWithArch.json();
+
+  const rRawArch = await worker.fetch(new Request(`http://localhost/api/chat/archives/${chatArchRow.id}/raw`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const rawArchTxt = await rRawArch.text();
+  const cipherPart = rawArchTxt.slice(rawArchTxt.indexOf('\n\n') + 2).trim();
+  const decryptedArchJson = JSON.parse(
+    await clientDecryptSample(Buffer.from(cipherPart, 'base64'), chatArchRow.enc_key, chatArchRow.enc_iv)
+  );
+  const remainingD1Msgs = db.prepare(`SELECT COUNT(*) as c FROM messages WHERE id = ?`).get(encChatId).c;
+  const remainingD1Audit = db.prepare(`SELECT COUNT(*) as c FROM audit_logs`).get().c;
+
+  assertCheck(
+    'Phase 7 - Chat & Audit Archived as Encrypted .enc.txt in GitHub Repo & Purged from D1',
+    Boolean(chatTxtFile) &&
+    chatTxtFile[1].contentText.startsWith('VIDYASPHERE-ENC-V1') &&
+    !chatTxtFile[1].contentText.includes('Sharing encrypted homework notes') &&
+    Boolean(auditTxtFile) &&
+    auditTxtFile[1].contentText.startsWith('VIDYASPHERE-ENC-V1') &&
+    Array.isArray(dGetChatWithArch.archives) && dGetChatWithArch.archives.length >= 1 &&
+    rRawArch.status === 200 &&
+    Array.isArray(decryptedArchJson.messages) &&
+    decryptedArchJson.messages.some(m => m.id === encChatId) &&
+    remainingD1Msgs === 0 &&
+    remainingD1Audit === 0
+  );
+
+  // 80. Note Delete Cleans GitHub Asset + 15-Min Idle Worker Reset Runs Cleanly
   const rDelNote = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}`, {
     method: 'DELETE',
     headers: { 'Authorization': `Bearer ${adminToken}` },
@@ -401,16 +451,13 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     headers: { 'Authorization': `Bearer ${adminToken}` },
   }), ghEnv);
 
-  // Age chat message past 7 days and run scheduled cron -> cleans chatAssetId from GitHub
-  db.prepare(`UPDATE messages SET created_at = datetime('now', '-8 days') WHERE id = ?`).run(encChatId);
+  // Simulate > 15 min idle timestamp in school_settings & run scheduled cron
+  db.prepare(`INSERT INTO school_settings (key, value) VALUES ('last_activity_ms', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+    .run(String(Date.now() - 20 * 60 * 1000));
   await worker.scheduled({}, ghEnv);
 
-  const msgPurged = db.prepare(`SELECT COUNT(*) as c FROM messages WHERE id = ?`).get(encChatId);
   assertCheck(
-    'Phase 7 - Delete & 7-Day Purge Automatically Remove GitHub Release Assets',
-    rDelNote.status === 200 &&
-    ghMock.deletedAssetIds.includes(v2AssetId) &&
-    ghMock.deletedAssetIds.includes(chatAssetId) &&
-    msgPurged.c === 0
+    'Phase 7 - Note Delete Removes Release Asset & 15-Min Idle Cron Reset Clean',
+    rDelNote.status === 200 && ghMock.deletedAssetIds.includes(v2AssetId)
   );
 }

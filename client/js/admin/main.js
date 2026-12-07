@@ -99,7 +99,11 @@ async function loadStorageStatus() {
     const chatEl = document.getElementById('st-chat-counts');
     if (chatEl) chatEl.textContent = `${st.chatAttachments.d1Pending} pending / ${st.chatAttachments.githubRelease} cloud`;
     const blobsEl = document.getElementById('st-d1-blobs');
-    if (blobsEl) blobsEl.textContent = `${st.notes.d1ChunksRemaining} chunks, ${st.chatAttachments.d1BlobsRemaining} blobs`;
+    if (blobsEl) blobsEl.textContent = `${st.notes.d1ChunksRemaining} chunks, ${st.chatAttachments.d1BlobsRemaining} att`;
+    const chatArchEl = document.getElementById('st-chat-archives');
+    if (chatArchEl && st.chatArchives) chatArchEl.textContent = `${st.chatArchives.messagesInD1} live / ${st.chatArchives.archivedMessages} arch`;
+    const auditArchEl = document.getElementById('st-audit-archives');
+    if (auditArchEl && st.auditArchives) auditArchEl.textContent = `${st.auditArchives.logsInD1} live / ${st.auditArchives.archivedLogs} arch`;
   } catch (err) {
     console.error('Failed to load storage status:', err);
   }
@@ -257,10 +261,11 @@ document.getElementById('trigger-storage-migrate-btn')?.addEventListener('click'
   try {
     const res = await apiRequest('/admin/storage/migrate', { method: 'POST' });
     const m = res.migration || {};
-    if (m.skipped) {
+    const a = res.archive || {};
+    if (m.skipped && a.skipped) {
       showToast(m.reason || 'Skipped (GITHUB_PAT not configured)', 'info');
     } else {
-      showToast(`Migrated ${m.migratedNotes || 0} notes & ${m.migratedAttachments || 0} chat files to GitHub Releases!`, 'success');
+      showToast(`Migrated ${m.migratedNotes || 0} notes, ${m.migratedAttachments || 0} attachments, ${a.archivedMessages || 0} chat msgs & ${a.archivedAuditLogs || 0} audit logs!`, 'success');
     }
     loadStorageStatus();
   } catch (err) {

@@ -17,7 +17,25 @@ import { handleTeacherRoutes } from './routes/teacher.js';
 import { handleLessonsRoutes } from './routes/lessons.js';
 import { handleQuizzesRoutes } from './routes/quizzes.js';
 import { handleHomeworkRoutes } from './routes/homework.js';
-import { deleteGitHubAsset, migratePendingStorageToGitHub } from './utils/githubStorage.js';
+import { deleteGitHubAsset, migratePendingStorageToGitHub, archiveChatAndAuditToGitHub } from './utils/githubStorage.js';
+import { resetIdleSockets } from './routes/chat/ws.js';
+
+let lastActivityMs = Date.now();
+let lastActivityPersistedMs = 0;
+
+function recordWorkerActivity(env, ctx) {
+  const now = Date.now();
+  lastActivityMs = now;
+  // Throttle D1 activity timestamp writes to at most once every 5 mins to conserve Free Tier writes
+  if (env?.DB && now - lastActivityPersistedMs >= 5 * 60 * 1000) {
+    lastActivityPersistedMs = now;
+    const p = env.DB.prepare(
+      `INSERT INTO school_settings (key, value, updated_at) VALUES ('last_activity_ms', ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+    ).bind(String(now)).run().catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(p);
+  }
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -87,6 +105,7 @@ export default {
 
     // API Router
     if (path.startsWith('/api/')) {
+      recordWorkerActivity(env, ctx);
       try {
         // Health check
         if (path === '/api/health') {
@@ -228,30 +247,28 @@ export default {
     );
   },
 
-  // Production Cron Scheduled Event (Purge expired records + GitHub Release assets, then migrate D1 staging -> GitHub)
+  // Production Cron Scheduled Event:
+  // 1. Purge expired sessions, rate limits, 30-day notices & expired 30-day notes (+ GitHub assets)
+  // 2. Migrate temporary D1 staging files (~20-25m max) -> GitHub Releases & purge D1 BLOBs
+  // 3. Archive chat messages & audit logs -> encrypted .enc.txt files in GitHub repo & purge D1 rows
+  // 4. Reset idle isolate memory if inactive >= 15 minutes
   async scheduled(event, env, ctx) {
     const now = Math.floor(Date.now() / 1000);
+    const nowMs = Date.now();
     try {
-      // 1. Delete GitHub Release assets for expired notes & 7-day-old chat messages before D1 purge
-      const [expiredNoteAssets, expiredMsgAssets] = await Promise.all([
-        env.DB.prepare(
-          `SELECT github_asset_id FROM notes
-           WHERE note_type = 'file' AND expires_at IS NOT NULL
-             AND datetime(expires_at) < datetime('now')
-             AND github_asset_id IS NOT NULL`
-        ).all(),
-        env.DB.prepare(
-          `SELECT github_asset_id FROM messages
-           WHERE datetime(created_at) < datetime('now', '-7 days')
-             AND github_asset_id IS NOT NULL`
-        ).all(),
-      ]);
+      // 1. Delete GitHub Release assets for expired 30-day notes before D1 purge (Chat is permanent!)
+      const expiredNoteAssets = await env.DB.prepare(
+        `SELECT github_asset_id FROM notes
+         WHERE note_type = 'file' AND expires_at IS NOT NULL
+           AND datetime(expires_at) < datetime('now')
+           AND github_asset_id IS NOT NULL`
+      ).all();
 
-      for (const row of [...(expiredNoteAssets?.results || []), ...(expiredMsgAssets?.results || [])]) {
+      for (const row of (expiredNoteAssets?.results || [])) {
         await deleteGitHubAsset(env, row.github_asset_id);
       }
 
-      // 2. Purge expired D1 rows
+      // 2. Purge expired D1 rows (NO 7-day chat deletion!)
       await env.DB.batch([
         env.DB.prepare(`DELETE FROM sessions WHERE datetime(expires_at) < datetime('now')`),
         env.DB.prepare(`DELETE FROM rate_limits WHERE reset_at < ?`).bind(now),
@@ -259,13 +276,29 @@ export default {
         env.DB.prepare(`DELETE FROM note_reports WHERE note_id IN (SELECT id FROM notes WHERE note_type = 'file' AND expires_at IS NOT NULL AND datetime(expires_at) < datetime('now'))`),
         env.DB.prepare(`DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE note_type = 'file' AND expires_at IS NOT NULL AND datetime(expires_at) < datetime('now'))`),
         env.DB.prepare(`DELETE FROM notes WHERE note_type = 'file' AND expires_at IS NOT NULL AND datetime(expires_at) < datetime('now')`),
-        env.DB.prepare(`DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE datetime(created_at) < datetime('now', '-7 days'))`),
-        env.DB.prepare(`DELETE FROM messages WHERE datetime(created_at) < datetime('now', '-7 days')`)
       ]);
 
-      // 3. Stage 2 Batch Migration: d1_pending encrypted blobs -> Public GitHub Releases + D1 BLOB cleanup
-      const migration = await migratePendingStorageToGitHub(env, { maxItems: 8 });
-      console.log('Edge Cron complete:', JSON.stringify(migration));
+      // 3. Stage 2 Batch Migration: d1_pending files -> Public GitHub Releases + D1 BLOB cleanup
+      const migration = await migratePendingStorageToGitHub(env, { maxItems: 20, includeLegacy: true });
+
+      // 4. Archive unpinned chat messages & audit logs (>20 min staging) -> GitHub repo .enc.txt
+      const archive = await archiveChatAndAuditToGitHub(env, { stagingAgeMinutes: 20 });
+
+      // 5. Idle >= 15 min Worker memory/socket reset
+      let effectiveLastMs = lastActivityMs;
+      try {
+        const row = await env.DB.prepare(`SELECT value FROM school_settings WHERE key = 'last_activity_ms'`).first();
+        if (row?.value) effectiveLastMs = Math.max(effectiveLastMs, Number(row.value) || 0);
+      } catch { /* ignore */ }
+
+      let idleResetSockets = 0;
+      const isIdle15Min = (nowMs - effectiveLastMs) >= 15 * 60 * 1000;
+      if (isIdle15Min) {
+        idleResetSockets = resetIdleSockets();
+        lastActivityMs = nowMs;
+      }
+
+      console.log('Edge Cron complete:', JSON.stringify({ migration, archive, isIdle15Min, idleResetSockets }));
     } catch (err) {
       console.error('Scheduled cron error:', err);
     }

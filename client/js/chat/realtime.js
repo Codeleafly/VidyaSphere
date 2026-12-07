@@ -4,7 +4,7 @@
 
 import { apiRequest } from '/js/api.js';
 import { getToken } from '/js/auth.js';
-import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
+import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload, fetchAndDecryptRepoArchive } from '/js/crypto.js';
 import { initIcons, showToast, bindModalBackdropAndEsc, escapeHtml } from '/js/ui.js';
 import { chatState, getDom, getDayLabel, renderMessageHtml, renderReactionsHtml, scrollToBottom } from '/js/chat/state.js';
 
@@ -98,20 +98,37 @@ export async function loadMessages() {
     if (chatState.searchQuery) params.push(`search=${encodeURIComponent(chatState.searchQuery)}`);
 
     const res = await apiRequest(`/chat/messages?${params.join('&')}`);
-    const messages = res.messages || [];
+    let messages = res.messages || [];
+    const archives = res.archives || [];
     renderPinnedBar(res.pinnedMessages || []);
 
     chatState.knownMessageIds.clear();
     chatState.lastMessageCreatedAt = null;
     chatState.lastRenderedDateKey = null;
+    chatState.pendingArchives = archives.slice();
 
-    if (messages.length === 0) {
+    // Hydrate latest encrypted .enc.txt archive automatically when D1 buffer is light
+    if (!chatState.searchQuery && chatState.pendingArchives.length > 0 && messages.length < 40 && canClientEncrypt()) {
+      const latestArchive = chatState.pendingArchives.shift();
+      try {
+        const decrypted = await fetchAndDecryptRepoArchive(latestArchive, getToken());
+        if (Array.isArray(decrypted?.messages) && decrypted.messages.length > 0) {
+          const seen = new Set(messages.map(m => m.id));
+          const archivedMsgs = decrypted.messages.filter(m => !seen.has(m.id));
+          messages = [...archivedMsgs, ...messages];
+        }
+      } catch (archErr) {
+        console.warn('Archive hydration warning:', archErr.message);
+      }
+    }
+
+    if (messages.length === 0 && chatState.pendingArchives.length === 0) {
       messagesContainer.innerHTML = `
         <div class="h-full flex flex-col items-center justify-center p-8 text-center text-slate-400">
           <div class="w-12 h-12 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)] flex items-center justify-center mb-3">
             <i data-lucide="message-circle" class="w-6 h-6 text-[var(--md-primary)]"></i>
           </div>
-          <p class="text-xs font-bold text-[var(--md-on-surface)]">${chatState.searchQuery ? 'No matching messages found' : 'No messages in the past 7 days'}</p>
+          <p class="text-xs font-bold text-[var(--md-on-surface)]">${chatState.searchQuery ? 'No matching messages found' : 'No messages yet'}</p>
           <p class="text-[11px] text-[var(--md-on-surface-variant)] mt-0.5">${chatState.searchQuery ? 'Try another search keyword' : 'Start the conversation below'}</p>
         </div>
       `;
@@ -121,6 +138,18 @@ export async function loadMessages() {
     }
 
     const htmlParts = [];
+    if (!chatState.searchQuery && chatState.pendingArchives.length > 0) {
+      const olderCount = chatState.pendingArchives.reduce((sum, a) => sum + (a.messageCount || 0), 0);
+      htmlParts.push(`
+        <div id="load-older-archive-wrap" class="flex justify-center py-2">
+          <button type="button" id="load-older-archive-btn" class="px-3.5 py-1.5 rounded-full bg-[var(--md-surface-container)] hover:bg-[var(--md-secondary-container)] border border-[var(--md-outline)] text-[11px] font-bold text-[var(--md-primary)] inline-flex items-center gap-1.5 transition">
+            <i data-lucide="lock" class="w-3 h-3"></i>
+            Load Older Encrypted History (${olderCount} msgs)
+          </button>
+        </div>
+      `);
+    }
+
     messages.forEach(m => {
       chatState.knownMessageIds.add(m.id);
       const ts = m.created_at || m.createdAt;
@@ -132,6 +161,7 @@ export async function loadMessages() {
     });
 
     messagesContainer.innerHTML = htmlParts.join('');
+    bindOlderArchiveLoader();
     attachMessageActionListeners();
     initIcons();
     scrollToBottom(true);
@@ -197,6 +227,41 @@ export async function syncNewMessages() {
 export function startLiveSync() {
   if (chatState.syncIntervalId) clearInterval(chatState.syncIntervalId);
   chatState.syncIntervalId = setInterval(syncNewMessages, 3000);
+}
+
+function bindOlderArchiveLoader() {
+  const btn = document.getElementById('load-older-archive-btn');
+  const wrap = document.getElementById('load-older-archive-wrap');
+  if (!btn || !wrap) return;
+  btn.addEventListener('click', async () => {
+    const nextArchive = chatState.pendingArchives.shift();
+    if (!nextArchive) { wrap.remove(); return; }
+    btn.disabled = true;
+    btn.textContent = 'Decrypting archive...';
+    try {
+      const decrypted = await fetchAndDecryptRepoArchive(nextArchive, getToken());
+      const msgs = (decrypted?.messages || []).filter(m => !chatState.knownMessageIds.has(m.id));
+      const chunkHtml = msgs.map(m => {
+        chatState.knownMessageIds.add(m.id);
+        return renderMessageHtml(m);
+      }).join('');
+      wrap.insertAdjacentHTML('afterend', chunkHtml);
+      attachMessageActionListeners();
+      initIcons();
+      if (chatState.pendingArchives.length === 0) {
+        wrap.remove();
+      } else {
+        const rem = chatState.pendingArchives.reduce((s, a) => s + (a.messageCount || 0), 0);
+        btn.disabled = false;
+        btn.innerHTML = `<i data-lucide="lock" class="w-3 h-3"></i> Load Older Encrypted History (${rem} msgs)`;
+        initIcons();
+      }
+    } catch (err) {
+      showToast(err.message || 'Archive decryption failed', 'error');
+      btn.disabled = false;
+      btn.textContent = 'Retry Encrypted History';
+    }
+  });
 }
 
 export function attachMessageActionListeners() {

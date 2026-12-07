@@ -17,7 +17,7 @@ database_id = "78869fad-da13-4a9b-adad-1e3fb439b0d9"
 # bucket_name = "vidyasphere-notes"
 
 [triggers]
-crons = ["*/20 * * * *"]
+crons = ["*/15 * * * *"]
 
 [vars]
 JWT_SECRET = "d8f8b58062166aa34abde82cab6836226a843d6bb30be1fc020cdb5c78685eae"
@@ -38,7 +38,7 @@ database_name = "vidyasphere-db"
 database_id = "78869fad-da13-4a9b-adad-1e3fb439b0d9"
 
 [env.preview.triggers]
-crons = ["*/20 * * * *"]
+crons = ["*/15 * * * *"]
 
 [env.preview.vars]
 JWT_SECRET = "d8f8b58062166aa34abde82cab6836226a843d6bb30be1fc020cdb5c78685eae"

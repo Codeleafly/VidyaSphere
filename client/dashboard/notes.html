@@ -113,7 +113,7 @@
             </label>
             <label id="mode-card-file" class="cursor-pointer border border-[var(--md-outline)] bg-white p-2.5 rounded-2xl flex items-center gap-2 transition">
               <input type="radio" name="note-type-radio" value="file">
-              <span class="text-xs font-bold leading-tight">Direct PDF/Img<br><span id="quota-hint" class="text-[10px] font-normal text-amber-700">Max 15MB • 30 Days</span></span>
+              <span class="text-xs font-bold leading-tight">Direct PDF/Img<br><span id="quota-hint" class="text-[10px] font-normal text-amber-700">Max 25MB • 30 Days</span></span>
             </label>
           </div>
         </div>
@@ -124,9 +124,9 @@
         </div>
 
         <div id="direct-file-box" class="hidden">
-          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Select PDF or Image (Max 15MB)</label>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Select PDF or Image (Max 25MB)</label>
           <input type="file" id="up-file" accept="application/pdf,image/*" class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-[var(--md-primary-container)] file:text-[var(--md-on-primary-container)]">
-          <p id="direct-quota-msg" class="text-[10px] text-amber-700 font-medium mt-1">Direct uploads expire after 30 days (max 4/day for students, 20/day for teachers).</p>
+          <p id="direct-quota-msg" class="text-[10px] text-amber-700 font-medium mt-1">Direct uploads expire after 30 days (max 10/day for students, 20/day for teachers).</p>
         </div>
 
         <button type="submit" id="up-submit-btn" class="m3-btn-primary w-full py-3 text-xs sm:text-sm">Publish to Library</button>
@@ -396,7 +396,7 @@
 
         if (selectedType === 'file') {
           if (!editId && !file) { showToast('Please select a file', 'warning'); return; }
-          if (file && file.size > 15 * 1024 * 1024) { showToast('File exceeds 15MB limit', 'warning'); return; }
+          if (file && file.size > 25 * 1024 * 1024) { showToast('File exceeds 25MB limit', 'warning'); return; }
 
           if (file) {
             const formData = new FormData();

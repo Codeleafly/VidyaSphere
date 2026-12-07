@@ -415,7 +415,7 @@
           </div>
           <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
             <p class="font-bold flex items-center gap-1.5"><i data-lucide="file-clock" class="w-4 h-4 text-amber-600"></i> Direct Uploads (30-Day Purge)</p>
-            <p class="text-[11px] text-amber-800 leading-relaxed">Direct PDFs/images up to 15MB auto-expire in 30 days via daily edge cron to preserve free tier limits.</p>
+            <p class="text-[11px] text-amber-800 leading-relaxed">Direct PDFs/images up to 25MB auto-expire in 30 days via edge cron to preserve free tier limits.</p>
           </div>
         </div>
 
@@ -423,15 +423,15 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h4 class="text-sm font-extrabold flex items-center gap-1.5"><i data-lucide="shield-check" class="w-4 h-4 text-[var(--md-primary)]"></i> Zero-Bloat Encrypted Storage (Phase 7)</h4>
-              <p class="text-[11px] text-[var(--md-on-surface-variant)]">Browser AES-256-GCM encrypted blobs stage in D1 and batch-migrate to Public GitHub Releases every 20 mins.</p>
+              <p class="text-[11px] text-[var(--md-on-surface-variant)]">AES-256-GCM files stage in D1 (~15-25 mins) then migrate to GitHub Releases; chat &amp; audit logs archive as encrypted .enc.txt files in the storage repo.</p>
             </div>
             <button type="button" id="trigger-storage-migrate-btn" class="m3-btn-tonal px-4 py-2 text-xs inline-flex items-center gap-1.5 shrink-0">
               <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i> Run Migration Now
             </button>
           </div>
-          <div id="storage-status-box" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div id="storage-status-box" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
             <div class="p-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
-              <p class="text-[10px] font-bold text-[var(--md-on-surface-variant)]">GitHub Releases</p>
+              <p class="text-[10px] font-bold text-[var(--md-on-surface-variant)]">GitHub Vault</p>
               <p id="st-gh-status" class="text-xs font-extrabold mt-0.5">-</p>
             </div>
             <div class="p-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
@@ -439,12 +439,20 @@
               <p id="st-notes-counts" class="text-xs font-extrabold mt-0.5 tabular-nums">-</p>
             </div>
             <div class="p-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
-              <p class="text-[10px] font-bold text-[var(--md-on-surface-variant)]">Chat (D1 / Cloud)</p>
+              <p class="text-[10px] font-bold text-[var(--md-on-surface-variant)]">Attachments</p>
               <p id="st-chat-counts" class="text-xs font-extrabold mt-0.5 tabular-nums">-</p>
             </div>
             <div class="p-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
               <p class="text-[10px] font-bold text-[var(--md-on-surface-variant)]">D1 Staging BLOBs</p>
               <p id="st-d1-blobs" class="text-xs font-extrabold mt-0.5 tabular-nums">-</p>
+            </div>
+            <div class="p-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
+              <p class="text-[10px] font-bold text-[var(--md-on-surface-variant)]">Chat .enc.txt</p>
+              <p id="st-chat-archives" class="text-xs font-extrabold mt-0.5 tabular-nums">-</p>
+            </div>
+            <div class="p-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
+              <p class="text-[10px] font-bold text-[var(--md-on-surface-variant)]">Audit .enc.txt</p>
+              <p id="st-audit-archives" class="text-xs font-extrabold mt-0.5 tabular-nums">-</p>
             </div>
           </div>
         </div>

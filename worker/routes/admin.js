@@ -7,7 +7,7 @@ import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { sendActivationEmail } from '../utils/email.js';
 import { parseStringList, sanitizeProfileRow } from '../utils/teacherScope.js';
-import { getStorageStats, migratePendingStorageToGitHub } from '../utils/githubStorage.js';
+import { getStorageStats, migratePendingStorageToGitHub, archiveChatAndAuditToGitHub } from '../utils/githubStorage.js';
 
 export async function handleAdminRoutes(request, env, path, method) {
   const auth = await authenticate(request, env, ['admin']);
@@ -498,21 +498,17 @@ export async function handleAdminRoutes(request, env, path, method) {
     }
   }
 
-  // POST /api/admin/storage/migrate - Manually trigger Stage 2 batch migration
+  // POST /api/admin/storage/migrate - Immediately migrate D1 files -> Releases & archive chat/audit -> GitHub repo
   if (path === '/api/admin/storage/migrate' && method === 'POST') {
     try {
-      const result = await migratePendingStorageToGitHub(env, { maxItems: 8 });
-      if (!result.skipped && (result.migratedNotes > 0 || result.migratedAttachments > 0)) {
-        await env.DB.prepare(
-          `INSERT INTO audit_logs (id, action, actor_id, details) VALUES (?, 'STORAGE_MIGRATION', ?, ?)`
-        ).bind(
-          generateId('log', 8),
-          auth.user.id,
-          `Migrated ${result.migratedNotes} notes & ${result.migratedAttachments} chat attachments to GitHub Releases`
-        ).run();
-      }
+      const fileMigration = await migratePendingStorageToGitHub(env, { maxItems: 25, includeLegacy: true });
+      const repoArchive = await archiveChatAndAuditToGitHub(env, { forceAll: true });
       const storage = await getStorageStats(env);
-      return successResponse({ migration: result, storage }, result.skipped ? result.reason : 'Batch migration run complete');
+      const skipped = fileMigration.skipped && repoArchive.skipped;
+      return successResponse(
+        { migration: fileMigration, archive: repoArchive, storage },
+        skipped ? fileMigration.reason : 'Full storage migration & encrypted archive complete'
+      );
     } catch (err) {
       return errorResponse(`Storage migration error: ${err.message}`, 500);
     }

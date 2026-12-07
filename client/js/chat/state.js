@@ -25,6 +25,7 @@ export const chatState = {
   lastRenderedDateKey: null,
   knownMessageIds: new Set(),
   pinnedMessages: [],
+  pendingArchives: [],
   syncIntervalId: null,
   isSyncing: false,
   searchQuery: '',
