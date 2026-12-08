@@ -137,7 +137,7 @@
   <script type="module">
     import { apiRequest } from '/js/api.js';
     import { getToken } from '/js/auth.js';
-    import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
+    import { fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
     import { initDashboardShell } from '/js/layout.js';
     import { CLASS_LIST, SUBJECT_LIST, escapeHtml, safeUrl, formatDate, formatFileSize, renderRoleBadgeHtml, showToast, initIcons, bindModalBackdropAndEsc } from '/js/ui.js';
 
@@ -160,10 +160,30 @@
     let verifiedOnly = false;
     let notesCache = [];
 
-    CLASS_LIST.forEach(c => {
-      classFilter.innerHTML += `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`;
-      document.getElementById('up-class').innerHTML += `<option value="${escapeHtml(c)}" ${c === (user?.className || 'Class 10') ? 'selected' : ''}>${escapeHtml(c)}</option>`;
-    });
+    const isAdminUser = user?.role === 'admin';
+    const isTeacherUser = user?.role === 'teacher';
+    const teacherClasses = isTeacherUser
+      ? [...new Set([...(user.teacherType === 'class' && user.className ? [user.className] : []), ...(user.assignedClasses || [])].filter(Boolean))]
+      : [];
+    const upClassEl = document.getElementById('up-class');
+
+    if (isAdminUser) {
+      CLASS_LIST.forEach(c => {
+        classFilter.innerHTML += `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`;
+        upClassEl.innerHTML += `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`;
+      });
+    } else if (isTeacherUser) {
+      const list = teacherClasses.length > 0 ? teacherClasses : CLASS_LIST;
+      classFilter.innerHTML = `<option value="">All My Classes (${escapeHtml(list.join(', '))})</option>` +
+        list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+      upClassEl.innerHTML = list.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    } else {
+      const myClass = user?.className || 'Class 10';
+      classFilter.innerHTML = `<option value="${escapeHtml(myClass)}" selected>${escapeHtml(myClass)} (My Standard)</option>`;
+      classFilter.disabled = true;
+      upClassEl.innerHTML = `<option value="${escapeHtml(myClass)}" selected>${escapeHtml(myClass)}</option>`;
+    }
+
     SUBJECT_LIST.forEach(s => {
       subjectFilter.innerHTML += `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`;
       document.getElementById('up-subject').innerHTML += `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`;
@@ -313,13 +333,27 @@
             try {
               btn.disabled = true;
               btn.textContent = 'Downloading...';
-              const { blob, fileName } = await fetchAndDecryptBlob({
-                accessEndpoint: `/api/notes/${encodeURIComponent(noteId)}/access`,
-                fileEndpoint: `/api/notes/${encodeURIComponent(noteId)}/file`,
-                token: getToken(),
-                fallbackName: `${btn.dataset.noteTitle || 'note'}.pdf`,
-              });
-              triggerBlobDownload(blob, fileName);
+              if (btn.dataset.encrypted === '1') {
+                const { blob, fileName } = await fetchAndDecryptBlob({
+                  accessEndpoint: `/api/notes/${encodeURIComponent(noteId)}/access`,
+                  fileEndpoint: `/api/notes/${encodeURIComponent(noteId)}/file`,
+                  token: getToken(),
+                  fallbackName: `${btn.dataset.noteTitle || 'note'}.pdf`,
+                });
+                triggerBlobDownload(blob, fileName);
+              } else {
+                const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/file`, {
+                  headers: { 'Authorization': `Bearer ${getToken()}` }
+                });
+                if (!res.ok) {
+                  const err = await res.json().catch(() => ({}));
+                  throw new Error(err.error || `Download failed (${res.status})`);
+                }
+                const blob = await res.blob();
+                const ext = (blob.type || '').includes('image') ? (blob.type.includes('png') ? 'png' : 'jpg') : 'pdf';
+                const cleanName = `${(btn.dataset.noteTitle || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
+                triggerBlobDownload(blob, cleanName);
+              }
               showToast('Note downloaded successfully!', 'success');
             } catch (err) {
               showToast(err.message || 'Download failed', 'error');
@@ -406,20 +440,7 @@
             formData.append('chapter', chapter);
             formData.append('description', description);
             formData.append('noteType', 'file');
-
-            if (canClientEncrypt()) {
-              submitBtn.textContent = 'Preparing...';
-              const enc = await encryptAndCompressFile(file);
-              formData.append('isEncrypted', '1');
-              formData.append('encKey', enc.encKey);
-              formData.append('encIv', enc.encIv);
-              formData.append('originalSize', String(enc.originalSize));
-              formData.append('originalName', enc.originalName);
-              formData.append('originalType', enc.originalType);
-              formData.append('file', new File([enc.encryptedBlob], `${file.name}.enc`, { type: 'application/octet-stream' }));
-            } else {
-              formData.append('file', file);
-            }
+            formData.append('file', file);
             submitBtn.textContent = editId ? 'Saving...' : 'Uploading...';
             res = await apiRequest(endpoint, { method, body: formData });
           } else {

@@ -696,7 +696,7 @@ export async function handleMessageRoutes(request, env, path, method) {
     }
 
     try {
-      const ghRes = await streamRawRepoFile(env, archive.raw_url);
+      const ghRes = await streamRawRepoFile(env, archive.raw_url, archive.repo_path);
       if (!ghRes.ok) {
         return errorResponse(`Failed to fetch encrypted archive (${ghRes.status})`, 502);
       }
@@ -758,9 +758,9 @@ export async function handleMessageRoutes(request, env, path, method) {
 
     // Phase 7: Encrypted chat attachments stream raw ciphertext (.enc) from GitHub Release or D1 staging
     if (msg.is_encrypted === 1) {
-      if (msg.storage_state === 'github_release' && msg.release_asset_url) {
+      if (msg.storage_state === 'github_release' && (msg.release_asset_url || msg.github_asset_id)) {
         try {
-          const ghRes = await streamGitHubReleaseAsset(env, msg.release_asset_url);
+          const ghRes = await streamGitHubReleaseAsset(env, msg.release_asset_url, msg.github_asset_id);
           if (ghRes.ok && ghRes.body) {
             return new Response(ghRes.body, {
               headers: {

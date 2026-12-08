@@ -236,8 +236,20 @@ export async function deleteGitHubAsset(env, assetId) {
   }
 }
 
-export async function streamGitHubReleaseAsset(env, releaseAssetUrl) {
+export async function streamGitHubReleaseAsset(env, releaseAssetUrl, assetId = null) {
   const fetchImpl = getFetchImpl(env);
+  const cfg = getGitHubConfig(env);
+
+  // Use authenticated GitHub Releases Asset API when PAT & assetId exist (works even if public CDN returns 404)
+  if (cfg.enabled && assetId) {
+    const apiUrl = `https://api.github.com/repos/${cfg.repo}/releases/assets/${encodeURIComponent(String(assetId))}`;
+    const apiRes = await fetchImpl(apiUrl, {
+      method: 'GET',
+      headers: ghHeaders(cfg.pat, { 'Accept': 'application/octet-stream' }),
+    });
+    if (apiRes.ok) return apiRes;
+  }
+
   return await fetchImpl(releaseAssetUrl, {
     method: 'GET',
     headers: { 'User-Agent': 'VidyaSphere-Edge-Worker/2.1' },
@@ -344,21 +356,27 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
         continue;
       }
 
+      // Notes are open study materials (unencrypted gzipped .gz on 7-day rolling Release)
       let uploadBytes = rawD1Bytes;
-      let nextEncKey = note.enc_key;
-      let nextEncIv = note.enc_iv;
+      const isGzip = uploadBytes.length >= 2 && uploadBytes[0] === 0x1f && uploadBytes[1] === 0x8b;
+      if (note.is_encrypted === 1 && note.enc_key && note.enc_iv) {
+        // Decrypt legacy encrypted note so notes stay unencrypted & universally accessible
+        const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(note.enc_key), c => c.charCodeAt(0)), { name: 'AES-GCM' }, false, ['decrypt']);
+        const decBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: Uint8Array.from(atob(note.enc_iv), c => c.charCodeAt(0)) }, key, rawD1Bytes);
+        uploadBytes = new Uint8Array(decBuf);
+      } else if (!isGzip) {
+        uploadBytes = new Uint8Array(await compressData(rawD1Bytes));
+      }
 
-      if (note.is_encrypted !== 1 || !nextEncKey || !nextEncIv) {
-        const encrypted = await encryptBytesAesGcm(rawD1Bytes, true);
-        uploadBytes = encrypted.encBytes;
-        nextEncKey = encrypted.encKey;
-        nextEncIv = encrypted.encIv;
+      const finalIsGzip = uploadBytes.length >= 2 && uploadBytes[0] === 0x1f && uploadBytes[1] === 0x8b;
+      if (!finalIsGzip) {
+        uploadBytes = new Uint8Array(await compressData(uploadBytes));
       }
 
       const year = note.academic_year || academicYear;
       const relInfo = getWeeklyReleaseInfo('notes', year, note.created_at);
       const release = await getOrCreateRelease(env, relInfo.tag, relInfo.title, releaseCache);
-      const uploaded = await uploadAssetToRelease(env, release, `note_${note.id}.enc`, uploadBytes);
+      const uploaded = await uploadAssetToRelease(env, release, `note_${note.id}.gz`, uploadBytes);
 
       if (note.github_asset_id) {
         await deleteGitHubAsset(env, note.github_asset_id);
@@ -367,15 +385,15 @@ export async function migratePendingStorageToGitHub(env, options = {}) {
       await env.DB.batch([
         env.DB.prepare(
           `UPDATE notes
-           SET is_encrypted = 1,
-               enc_key = ?,
-               enc_iv = ?,
+           SET is_encrypted = 0,
+               enc_key = NULL,
+               enc_iv = NULL,
                storage_state = 'github_release',
                github_asset_id = ?,
                release_asset_url = ?,
                github_release_tag = ?
            WHERE id = ?`
-        ).bind(nextEncKey, nextEncIv, uploaded.assetId, uploaded.downloadUrl, relInfo.tag, note.id),
+        ).bind(uploaded.assetId, uploaded.downloadUrl, relInfo.tag, note.id),
         env.DB.prepare(`DELETE FROM note_files WHERE note_id = ?`).bind(note.id),
       ]);
 
@@ -524,8 +542,20 @@ export async function putRepoEncryptedTxtFile(env, repoPath, fileText, commitMes
   };
 }
 
-export async function streamRawRepoFile(env, rawUrl) {
+export async function streamRawRepoFile(env, rawUrl, repoPath = null) {
   const fetchImpl = getFetchImpl(env);
+  const cfg = getGitHubConfig(env);
+
+  if (cfg.enabled && repoPath) {
+    const encodedPath = String(repoPath).split('/').map(encodeURIComponent).join('/');
+    const apiUrl = `https://api.github.com/repos/${cfg.repo}/contents/${encodedPath}`;
+    const apiRes = await fetchImpl(apiUrl, {
+      method: 'GET',
+      headers: ghHeaders(cfg.pat, { 'Accept': 'application/vnd.github.raw+json' }),
+    });
+    if (apiRes.ok) return apiRes;
+  }
+
   return await fetchImpl(rawUrl, {
     method: 'GET',
     headers: { 'User-Agent': 'VidyaSphere-Edge-Worker/2.1' },

@@ -15,6 +15,40 @@ import {
 } from '../utils/githubStorage.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
+import { getTeacherAllowedClasses, canTeacherManageClass } from '../utils/teacherScope.js';
+
+function getNotesClassScope(user) {
+  if (!user) return { unrestricted: false, classes: [] };
+  if (user.role === 'admin') return { unrestricted: true, classes: [] };
+  if (user.role === 'teacher') {
+    return { unrestricted: false, classes: getTeacherAllowedClasses(user) };
+  }
+  const cls = String(user.className || '').trim();
+  return { unrestricted: false, classes: cls ? [cls] : [] };
+}
+
+function canUserAccessNoteClass(user, noteClassName) {
+  const scope = getNotesClassScope(user);
+  if (scope.unrestricted) return true;
+  return scope.classes.includes(String(noteClassName || '').trim());
+}
+
+function validateUploadClassScope(user, targetClass) {
+  const cleanTarget = String(targetClass || '').trim();
+  if (!user) return 'Authentication required';
+  if (user.role === 'admin') return null;
+  if (user.role === 'teacher') {
+    if (!canTeacherManageClass(user, cleanTarget)) {
+      return 'Forbidden: Teachers can only publish notes for their assigned classes.';
+    }
+    return null;
+  }
+  const studentClass = String(user.className || '').trim();
+  if (!studentClass || cleanTarget !== studentClass) {
+    return `Forbidden: Students can only upload notes for their own standard (${studentClass || 'unassigned'}).`;
+  }
+  return null;
+}
 
 async function storeNoteChunks(env, noteId, rawBytes) {
   const CHUNK_SIZE = 60000;
@@ -33,15 +67,26 @@ async function storeNoteChunks(env, noteId, rawBytes) {
 }
 
 export async function handleNotesRoutes(request, env, path, method) {
-  // GET /api/notes - Filter and search active approved notes (never exposes enc_key/enc_iv in list)
+  // GET /api/notes - Filter and search active approved notes (scoped to user's standard/classes; Admin sees all)
   if (path === '/api/notes' && method === 'GET') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
     const url = new URL(request.url);
     const search = url.searchParams.get('search') || '';
-    const className = url.searchParams.get('className') || '';
+    const className = (url.searchParams.get('className') || '').trim();
     const subject = url.searchParams.get('subject') || '';
     const sortBy = url.searchParams.get('sort') || 'newest';
     const verifiedOnly = url.searchParams.get('verified') === '1' || url.searchParams.get('verified') === 'true';
     const uploaderId = (url.searchParams.get('uploaderId') || '').trim();
+
+    const scope = getNotesClassScope(auth.user);
+    if (!scope.unrestricted && scope.classes.length === 0) {
+      return successResponse({ notes: [] });
+    }
+    if (!scope.unrestricted && className && !scope.classes.includes(className)) {
+      return successResponse({ notes: [] });
+    }
 
     let query = `
       SELECT n.id, n.uploader_id, n.title, n.description, n.class_name, n.subject, n.chapter,
@@ -56,13 +101,23 @@ export async function handleNotesRoutes(request, env, path, method) {
     `;
     const params = [];
 
+    if (!scope.unrestricted) {
+      if (className) {
+        query += ` AND n.class_name = ?`;
+        params.push(className);
+      } else {
+        const ph = scope.classes.map(() => '?').join(',');
+        query += ` AND n.class_name IN (${ph})`;
+        params.push(...scope.classes);
+      }
+    } else if (className) {
+      query += ` AND n.class_name = ?`;
+      params.push(className);
+    }
+
     if (search) {
       query += ` AND (n.title LIKE ? OR n.chapter LIKE ? OR n.description LIKE ?)`;
       params.push(`%${search}%`, `%${search}%`, `%${search}%`);
-    }
-    if (className) {
-      query += ` AND n.class_name = ?`;
-      params.push(className);
     }
     if (subject) {
       query += ` AND n.subject = ?`;
@@ -182,6 +237,9 @@ export async function handleNotesRoutes(request, env, path, method) {
         encIv = keyCheck.encIv;
       }
 
+      const scopeErr = validateUploadClassScope(auth.user, className);
+      if (scopeErr) return errorResponse(scopeErr, 403);
+
       // Daily upload limit for direct files: Teachers 20/24h, Students 10/24h
       if (noteType === 'file' && auth.user.role !== 'admin') {
         const dailyLimit = auth.user.role === 'teacher' ? 20 : 10;
@@ -279,20 +337,23 @@ export async function handleNotesRoutes(request, env, path, method) {
     }
   }
 
-  // GET /api/notes/:id/access - Model A key retrieval (Authenticated active users ONLY)
+  // GET /api/notes/:id/access - Model A key retrieval (Authenticated & Standard-Scoped)
   if (path.startsWith('/api/notes/') && path.endsWith('/access') && method === 'GET') {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
     const noteId = path.split('/')[3];
     const note = await env.DB.prepare(
-      `SELECT id, title, note_type, drive_url, file_type, file_size, is_encrypted, enc_key, enc_iv, storage_state, release_asset_url
+      `SELECT id, title, class_name, note_type, drive_url, file_type, file_size, is_encrypted, enc_key, enc_iv, storage_state, release_asset_url
        FROM notes
        WHERE id = ? AND moderation_status = 'approved'
          AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`
     ).bind(noteId).first();
 
     if (!note) return errorResponse('Note not found or expired', 404);
+    if (!canUserAccessNoteClass(auth.user, note.class_name)) {
+      return errorResponse('Forbidden: Notes are restricted to your assigned standard/class.', 403);
+    }
 
     const ext = (note.file_type && note.file_type.includes('image'))
       ? (note.file_type.includes('png') ? 'png' : 'jpg')
@@ -327,6 +388,16 @@ export async function handleNotesRoutes(request, env, path, method) {
 
     if (!note) return errorResponse('Note file not found or expired', 404);
 
+    if (request.headers.get('Authorization')) {
+      const auth = await authenticate(request, env);
+      if (auth.error) return auth.error;
+      if (!canUserAccessNoteClass(auth.user, note.class_name)) {
+        return errorResponse('Forbidden: Notes are restricted to your assigned standard/class.', 403);
+      }
+    } else if (note.is_encrypted === 1) {
+      return errorResponse('Authentication required to download this file', 401);
+    }
+
     await env.DB.prepare(`UPDATE notes SET download_count = download_count + 1 WHERE id = ?`).bind(noteId).run();
 
     if (note.note_type === 'drive_link' && note.drive_url) {
@@ -338,9 +409,9 @@ export async function handleNotesRoutes(request, env, path, method) {
 
     // Phase 7: Encrypted notes serve raw ciphertext (.enc) from GitHub Release or D1 staging
     if (note.is_encrypted === 1) {
-      if (note.storage_state === 'github_release' && note.release_asset_url) {
+      if (note.storage_state === 'github_release' && (note.release_asset_url || note.github_asset_id)) {
         try {
-          const ghRes = await streamGitHubReleaseAsset(env, note.release_asset_url);
+          const ghRes = await streamGitHubReleaseAsset(env, note.release_asset_url, note.github_asset_id);
           if (ghRes.ok && ghRes.body) {
             return new Response(ghRes.body, {
               headers: {
@@ -374,7 +445,40 @@ export async function handleNotesRoutes(request, env, path, method) {
       return errorResponse('Encrypted note binary not found', 404);
     }
 
-    // Legacy unencrypted D1 gzip-chunked notes
+    // Notes (unencrypted): serve from GitHub Release (streaming gunzip) or D1 chunks
+    if (note.storage_state === 'github_release' && (note.release_asset_url || note.github_asset_id)) {
+      try {
+        const ghRes = await streamGitHubReleaseAsset(env, note.release_asset_url, note.github_asset_id);
+        if (ghRes.ok && ghRes.body) {
+          const isGzAsset = String(note.release_asset_url || '').toLowerCase().endsWith('.gz');
+          if (isGzAsset && typeof DecompressionStream !== 'undefined') {
+            return new Response(ghRes.body.pipeThrough(new DecompressionStream('gzip')), {
+              headers: {
+                'Content-Type': note.file_type || 'application/pdf',
+                'Content-Disposition': `inline; filename="${cleanFilename}"`,
+                'X-VS-Storage-State': 'github_release',
+                ...corsHeaders(),
+              },
+            });
+          }
+          const rawBuf = new Uint8Array(await ghRes.arrayBuffer());
+          const isGzip = rawBuf.length >= 2 && rawBuf[0] === 0x1f && rawBuf[1] === 0x8b;
+          const outputBytes = isGzip ? await decompressData(rawBuf.buffer) : rawBuf.buffer;
+          return new Response(outputBytes, {
+            headers: {
+              'Content-Type': note.file_type || 'application/pdf',
+              'Content-Disposition': `inline; filename="${cleanFilename}"`,
+              'X-VS-Storage-State': 'github_release',
+              ...corsHeaders(),
+            },
+          });
+        }
+      } catch (ghErr) {
+        console.error('GitHub Release unencrypted note stream error:', ghErr);
+      }
+    }
+
+    // D1 staging compressed notes
     try {
       const fullBuffer = await assembleNoteChunks(env, noteId);
       if (fullBuffer && fullBuffer.length > 0) {
@@ -492,6 +596,9 @@ export async function handleNotesRoutes(request, env, path, method) {
       if (!title || !className || !subject) {
         return errorResponse('Title, Class, and Subject are required', 400);
       }
+
+      const scopeErr = validateUploadClassScope(auth.user, className);
+      if (scopeErr) return errorResponse(scopeErr, 403);
 
       let cleanDriveUrl = noteType === 'drive_link' ? driveUrl : null;
       if (noteType === 'drive_link') {

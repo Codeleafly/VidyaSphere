@@ -114,12 +114,25 @@ function createMockGitHubFetch() {
       }), { status: 201 });
     }
 
-    // GET https://github.com/.../releases/download/mock/:assetId/:name
-    if (parsed.hostname === 'github.com' && parsed.pathname.includes('/releases/download/mock/') && method === 'GET') {
-      const assetId = parsed.pathname.split('/releases/download/mock/')[1].split('/')[0];
+    // GET https://api.github.com/repos/:owner/:repo/releases/assets/:assetId (authenticated asset download)
+    if (parsed.hostname === 'api.github.com' && parsed.pathname.includes('/releases/assets/') && method === 'GET') {
+      const assetId = parsed.pathname.split('/releases/assets/')[1];
       const asset = assets.get(assetId);
       if (!asset) return new Response('Not Found', { status: 404 });
       return new Response(asset.bytes, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
+    }
+
+    // GET https://api.github.com/repos/:owner/:repo/contents/:path (authenticated raw repo file)
+    if (parsed.hostname === 'api.github.com' && parsed.pathname.includes('/contents/') && method === 'GET') {
+      const repoPath = decodeURIComponent(parsed.pathname.split('/contents/')[1]);
+      const f = repoFiles.get(repoPath);
+      if (!f) return new Response('Not Found', { status: 404 });
+      return new Response(f.contentText, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+
+    // GET https://github.com/.../releases/download/mock/:assetId/:name (simulate public CDN returning 404 to prove authenticated fallback works!)
+    if (parsed.hostname === 'github.com' && parsed.pathname.includes('/releases/download/mock/') && method === 'GET') {
+      return new Response('Not Found', { status: 404 });
     }
 
     // DELETE /repos/:owner/:repo/releases/assets/:assetId
@@ -215,7 +228,9 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   }), mockEnv);
   const legacyNoteId = (await rLegacyNote.json()).id;
 
-  const rNotesList = await worker.fetch(new Request('http://localhost/api/notes'), mockEnv);
+  const rNotesList = await worker.fetch(new Request('http://localhost/api/notes', {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), mockEnv);
   const dNotesList = await rNotesList.json();
   const listedEncNote = (dNotesList.notes || []).find(n => n.id === encNoteId);
   const keyHiddenInList = listedEncNote && listedEncNote.enc_key === undefined && listedEncNote.enc_iv === undefined;
@@ -226,7 +241,9 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   }), mockEnv);
   const dAccessAuth = await rAccessAuth.json();
 
-  const rStage1File = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/file`), mockEnv);
+  const rStage1File = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/file`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), mockEnv);
   const stage1Decrypted = await clientDecryptSample(await rStage1File.arrayBuffer(), dAccessAuth.encKey, dAccessAuth.encIv);
 
   assertCheck(
@@ -306,10 +323,10 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
 
   await worker.scheduled({}, ghEnv);
 
-  const migratedNoteRow = db.prepare(`SELECT storage_state, github_asset_id, github_release_tag, is_encrypted FROM notes WHERE id = ?`).get(encNoteId);
-  const legacyMigratedRow = db.prepare(`SELECT storage_state, github_asset_id, is_encrypted, enc_key FROM notes WHERE id = ?`).get(legacyNoteId);
+  const migratedNoteRow = db.prepare(`SELECT storage_state, github_asset_id, github_release_tag, is_encrypted, enc_key, release_asset_url FROM notes WHERE id = ?`).get(encNoteId);
+  const legacyMigratedRow = db.prepare(`SELECT storage_state, github_asset_id, is_encrypted, enc_key, release_asset_url FROM notes WHERE id = ?`).get(legacyNoteId);
   const totalNoteChunksLeft = db.prepare(`SELECT COUNT(*) as c FROM note_files WHERE note_id IN (?, ?)`).get(encNoteId, legacyNoteId);
-  const migratedChatRow = db.prepare(`SELECT storage_state, github_asset_id, github_release_tag FROM messages WHERE id = ?`).get(encChatId);
+  const migratedChatRow = db.prepare(`SELECT storage_state, github_asset_id, github_release_tag, is_encrypted FROM messages WHERE id = ?`).get(encChatId);
   const migratedChatChunks = db.prepare(`SELECT COUNT(*) as c FROM message_attachment_chunks WHERE message_id = ?`).get(encChatId);
 
   const week1 = getWeeklyReleaseInfo('notes', '2026-2027', new Date('2026-12-07T10:00:00Z'));
@@ -318,24 +335,30 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const expectedChatTagPrefix = /^chat-2026-2027-w\d{4}-\d{2}-\d{2}$/;
 
   assertCheck(
-    'Phase 7 - Stage 2 7-Day Rolling Release Migration & Auto-Encrypted Legacy Cleanup',
+    'Phase 7 - Stage 2 7-Day Rolling Release Migration (Unencrypted Notes .gz & Encrypted Chat)',
     migratedNoteRow.storage_state === 'github_release' &&
     Boolean(migratedNoteRow.github_asset_id) &&
+    migratedNoteRow.is_encrypted === 0 &&
+    migratedNoteRow.enc_key === null &&
+    String(migratedNoteRow.release_asset_url || '').endsWith('.gz') &&
     expectedNoteTagPrefix.test(migratedNoteRow.github_release_tag || '') &&
     week1.tag !== week2.tag &&
     legacyMigratedRow.storage_state === 'github_release' &&
-    legacyMigratedRow.is_encrypted === 1 &&
-    Boolean(legacyMigratedRow.enc_key) &&
+    legacyMigratedRow.is_encrypted === 0 &&
+    legacyMigratedRow.enc_key === null &&
     totalNoteChunksLeft.c === 0 &&
     migratedChatRow.storage_state === 'github_release' &&
+    migratedChatRow.is_encrypted === 1 &&
     expectedChatTagPrefix.test(migratedChatRow.github_release_tag || '') &&
     Boolean(migratedChatRow.github_asset_id) &&
     migratedChatChunks.c === 0
   );
 
-  // 77. Streaming Download from GitHub Release & Browser Decryption
-  const rGhNoteFile = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/file`), ghEnv);
-  const ghNoteDecrypted = await clientDecryptSample(await rGhNoteFile.arrayBuffer(), dAccessAuth.encKey, dAccessAuth.encIv);
+  // 77. Streaming Download from GitHub Release (Direct Plaintext Note + In-Memory Decrypted Chat)
+  const rGhNoteFile = await worker.fetch(new Request(`http://localhost/api/notes/${encNoteId}/file`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const ghNotePlain = await rGhNoteFile.text();
 
   const rGhChatFile = await worker.fetch(new Request(`http://localhost/api/chat/attachments/${encChatId}`, {
     headers: { 'Authorization': `Bearer ${studentToken}` },
@@ -343,10 +366,10 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const ghChatDecrypted = await clientDecryptSample(await rGhChatFile.arrayBuffer(), dChatAccess.encKey, dChatAccess.encIv);
 
   assertCheck(
-    'Phase 7 - Stream Encrypted Assets from GitHub Releases & Decrypt',
+    'Phase 7 - Stream Direct Notes & Encrypted Chat from GitHub Releases',
     rGhNoteFile.status === 200 &&
     rGhNoteFile.headers.get('X-VS-Storage-State') === 'github_release' &&
-    ghNoteDecrypted === notePlaintext &&
+    ghNotePlain === notePlaintext &&
     rGhChatFile.status === 200 &&
     rGhChatFile.headers.get('X-VS-Storage-State') === 'github_release' &&
     ghChatDecrypted === chatPlaintext
@@ -486,5 +509,67 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   assertCheck(
     'Phase 7 - Note Delete, 15-Min Idle Cron & VidyaSphere Cloud UI Branding',
     rDelNote.status === 200 && ghMock.deletedAssetIds.includes(v2AssetId) && uiSecretClean
+  );
+
+  // 81. Standard/Class-Scoped Notes Isolation (Student own class, Teacher assigned classes, Admin all classes)
+  const rStuWrongUpload = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${studentToken}` },
+    body: JSON.stringify({ title: 'Cross-Class Attempt', className: 'Class 9', subject: 'Science' }),
+  }), mockEnv);
+
+  const rAdminClass9 = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({ title: 'Class 9 Exclusive Note', className: 'Class 9', subject: 'Science' }),
+  }), mockEnv);
+  const class9NoteId = (await rAdminClass9.json()).id;
+
+  const rStuListNotes = await worker.fetch(new Request('http://localhost/api/notes?className=Class%209', {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), mockEnv);
+  const dStuListNotes = await rStuListNotes.json();
+  const stuSeesClass9 = (dStuListNotes.notes || []).some(n => n.id === class9NoteId);
+
+  const rStuAccessClass9 = await worker.fetch(new Request(`http://localhost/api/notes/${class9NoteId}/access`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), mockEnv);
+
+  const rAdminListAll = await worker.fetch(new Request('http://localhost/api/notes', {
+    headers: { 'Authorization': `Bearer ${adminToken}` },
+  }), mockEnv);
+  const adminSeesClass9 = ((await rAdminListAll.json()).notes || []).some(n => n.id === class9NoteId);
+
+  const tchLogin = await worker.fetch(new Request('http://localhost/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'prof_verma', password: 'teacherPassword123' }),
+  }), mockEnv);
+  const tchToken = (await tchLogin.json()).token;
+
+  const rTchUnassignedUpload = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${tchToken}` },
+    body: JSON.stringify({ title: 'Class 4 Attempt', className: 'Class 4', subject: 'Mathematics' }),
+  }), mockEnv);
+  const rTchList = await worker.fetch(new Request('http://localhost/api/notes', {
+    headers: { 'Authorization': `Bearer ${tchToken}` },
+  }), mockEnv);
+  const tchSeesClass9 = ((await rTchList.json()).notes || []).some(n => n.id === class9NoteId);
+
+  await worker.fetch(new Request(`http://localhost/api/notes/${class9NoteId}`, {
+    method: 'DELETE',
+    headers: { 'Authorization': `Bearer ${adminToken}` },
+  }), mockEnv);
+
+  assertCheck(
+    'Phase 7 - Standard-Scoped Notes Isolation (Student Own, Teacher Assigned, Admin All)',
+    rStuWrongUpload.status === 403 &&
+    rAdminClass9.status === 201 &&
+    !stuSeesClass9 &&
+    rStuAccessClass9.status === 403 &&
+    adminSeesClass9 &&
+    rTchUnassignedUpload.status === 403 &&
+    tchSeesClass9
   );
 }

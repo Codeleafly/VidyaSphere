@@ -202,17 +202,18 @@ function hydrateTeacherProfileUI(user) {
     }
   }
 
+  const scopedClasses = [...new Set([...(isClassTeacher && user.className ? [user.className] : []), ...classes])];
+
   // Populate dropdowns prioritizing teacher's assigned classes & subjects
   populateSelectOptions(document.getElementById('les-class'), CLASS_LIST, classes);
   populateSelectOptions(document.getElementById('les-subject'), SUBJECT_LIST, subjects);
-  populateSelectOptions(document.getElementById('tn-class'), CLASS_LIST, classes);
+  populateSelectOptions(document.getElementById('tn-class'), isAdmin ? CLASS_LIST : (scopedClasses.length ? scopedClasses : CLASS_LIST), []);
   populateSelectOptions(document.getElementById('tn-subject'), SUBJECT_LIST, subjects);
   populateSelectOptions(document.getElementById('qz-class'), CLASS_LIST, classes);
   populateSelectOptions(document.getElementById('qz-subject'), SUBJECT_LIST, subjects);
   populateSelectOptions(document.getElementById('hw-class'), CLASS_LIST, classes);
   populateSelectOptions(document.getElementById('hw-subject'), SUBJECT_LIST, subjects);
 
-  const scopedClasses = [...new Set([...(isClassTeacher && user.className ? [user.className] : []), ...classes])];
   populateSelectOptions(
     document.getElementById('t-ann-class'),
     isAdmin ? ['all', ...CLASS_LIST] : (scopedClasses.length ? scopedClasses : CLASS_LIST),
