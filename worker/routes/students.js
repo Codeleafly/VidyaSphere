@@ -33,7 +33,7 @@ export async function handleStudentsRoutes(request, env, path, method) {
     }
     if (className) {
       query += ` AND (class_name = ? OR assigned_classes LIKE ?)`;
-      params.push(className, `%${className}%`);
+      params.push(className, `%"${className}"%`);
     }
     if (roleFilter) {
       query += ` AND role = ?`;

@@ -15,7 +15,11 @@ export async function handleExamsRoutes(request, env, path, method) {
   if (path === '/api/exams' && method === 'GET') {
     const url = new URL(request.url);
     const targetClass = url.searchParams.get('class');
-    const academicYear = url.searchParams.get('academic_year') || '2026-2027';
+    let academicYear = url.searchParams.get('academic_year');
+    if (!academicYear) {
+      const yearRow = await env.DB.prepare(`SELECT value FROM school_settings WHERE key = 'academic_year'`).first().catch(() => null);
+      academicYear = yearRow?.value || '2026-2027';
+    }
 
     let query = `
       SELECT e.*, p.full_name as author_name, p.role as author_role, p.teacher_type as author_teacher_type, p.is_root_admin as author_is_root_admin
@@ -63,7 +67,10 @@ export async function handleExamsRoutes(request, env, path, method) {
         examType = 'board'
       } = body;
 
-      if (!title || !subject || !examDate) {
+      const cleanTitle = String(title || '').trim();
+      const cleanSubject = String(subject || '').trim();
+      const cleanDate = String(examDate || '').trim();
+      if (!cleanTitle || !cleanSubject || !cleanDate) {
         return errorResponse('Exam title, subject, and date (YYYY-MM-DD) are required', 400);
       }
 
@@ -99,14 +106,14 @@ export async function handleExamsRoutes(request, env, path, method) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).bind(
         examId,
-        title.trim(),
+        cleanTitle,
         finalClassName,
-        subject.trim(),
-        examDate.trim(),
-        startTime.trim(),
-        endTime.trim(),
-        roomOrHall.trim(),
-        syllabus.trim(),
+        cleanSubject,
+        cleanDate,
+        String(startTime || '').trim(),
+        String(endTime || '').trim(),
+        String(roomOrHall || '').trim(),
+        String(syllabus || '').trim(),
         cleanDriveLink,
         finalExamType,
         academicYear,
@@ -153,6 +160,7 @@ export async function handleExamsRoutes(request, env, path, method) {
     }
 
     const examId = path.replace(isTeacherEndpoint ? '/api/teacher/exams/' : '/api/admin/exams/', '').trim();
+    if (!examId || examId.includes('/')) return errorResponse('Invalid exam ID', 400);
     try {
       const existing = await env.DB.prepare(`SELECT * FROM exams WHERE id = ?`).bind(examId).first();
       if (!existing) return errorResponse('Exam not found', 404);
@@ -240,6 +248,7 @@ export async function handleExamsRoutes(request, env, path, method) {
     }
 
     const examId = path.replace(isTeacherEndpoint ? '/api/teacher/exams/' : '/api/admin/exams/', '').trim();
+    if (!examId || examId.includes('/')) return errorResponse('Invalid exam ID', 400);
     try {
       const existing = await env.DB.prepare(`SELECT * FROM exams WHERE id = ?`).bind(examId).first();
       if (!existing) return errorResponse('Exam not found', 404);

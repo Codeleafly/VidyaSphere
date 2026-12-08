@@ -4,6 +4,7 @@
  */
 
 import { errorResponse, successResponse } from '../utils/response.js';
+import { parseUtcTimestamp } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 
@@ -63,7 +64,7 @@ export async function handlePollsRoutes(request, env, path, method) {
         if (userVote) userVotedOption = userVote.option_index;
       }
 
-      const isExpired = poll.expires_at ? new Date(poll.expires_at) <= new Date() : false;
+      const isExpired = poll.expires_at ? parseUtcTimestamp(poll.expires_at) <= new Date() : false;
 
       return {
         id: poll.id,
@@ -139,14 +140,14 @@ export async function handlePollsRoutes(request, env, path, method) {
       const body = await request.json();
       const { optionIndex } = body;
 
-      if (typeof optionIndex !== 'number') {
-        return errorResponse('optionIndex is required');
+      if (!Number.isInteger(optionIndex)) {
+        return errorResponse('Valid integer optionIndex is required');
       }
 
       const poll = await env.DB.prepare(`SELECT * FROM polls WHERE id = ?`).bind(pollId).first();
       if (!poll) return errorResponse('Poll not found', 404);
 
-      if (poll.expires_at && new Date(poll.expires_at) <= new Date()) {
+      if (poll.expires_at && parseUtcTimestamp(poll.expires_at) <= new Date()) {
         return errorResponse('This poll has ended and is closed for voting', 400);
       }
 

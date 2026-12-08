@@ -144,11 +144,12 @@ export function triggerBlobDownload(blob, filename) {
 /**
  * Fetch and decrypt a VIDYASPHERE-ENC-V1 .enc.txt archive from GitHub Repo in browser memory.
  */
-export async function fetchAndDecryptRepoArchive(archive, token) {
+export async function fetchAndDecryptRepoArchive(archive, token, rawEndpoint = null) {
   if (!archive?.id || !archive?.encKey || !archive?.encIv) return null;
   if (!canClientEncrypt()) return null;
 
-  const res = await fetch(`/api/chat/archives/${encodeURIComponent(archive.id)}/raw`, {
+  const url = rawEndpoint || `/api/chat/archives/${encodeURIComponent(archive.id)}/raw`;
+  const res = await fetch(url, {
     headers: token ? { 'Authorization': `Bearer ${token}` } : {},
   });
   if (!res.ok) {
@@ -156,9 +157,9 @@ export async function fetchAndDecryptRepoArchive(archive, token) {
   }
 
   const txt = await res.text();
-  const splitIdx = txt.indexOf('\n\n');
-  const cipherB64 = (splitIdx !== -1 ? txt.slice(splitIdx + 2) : txt).trim();
+  const headerSplit = txt.match(/\r?\n\r?\n/);
+  const cipherB64 = (headerSplit ? txt.slice(headerSplit.index + headerSplit[0].length) : txt).replace(/\s+/g, '');
   const cipherBytes = base64ToBytes(cipherB64);
-  const plainBuf = await decryptAndDecompressBuffer(cipherBytes.buffer, archive.encKey, archive.encIv);
+  const plainBuf = await decryptAndDecompressBuffer(cipherBytes, archive.encKey, archive.encIv);
   return JSON.parse(new TextDecoder().decode(plainBuf));
 }

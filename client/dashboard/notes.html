@@ -159,6 +159,7 @@
     const uploadForm = document.getElementById('upload-form');
     let verifiedOnly = false;
     let notesCache = [];
+    let editingOriginalType = null;
 
     const isAdminUser = user?.role === 'admin';
     const isTeacherUser = user?.role === 'teacher';
@@ -205,12 +206,14 @@
     const closeModal = () => {
       uploadModal.classList.add('hidden');
       uploadModal.classList.remove('flex');
+      editingOriginalType = null;
       document.getElementById('up-edit-id').value = '';
       document.getElementById('upload-modal-title').textContent = 'Upload Study Material';
       document.getElementById('up-submit-btn').textContent = 'Publish to Library';
     };
     document.getElementById('open-upload-btn').addEventListener('click', () => {
       uploadForm.reset();
+      editingOriginalType = null;
       document.getElementById('up-edit-id').value = '';
       document.getElementById('upload-modal-title').textContent = 'Upload Study Material';
       document.getElementById('up-submit-btn').textContent = 'Publish to Library';
@@ -350,8 +353,16 @@
                   throw new Error(err.error || `Download failed (${res.status})`);
                 }
                 const blob = await res.blob();
+                const cd = res.headers.get('Content-Disposition') || '';
+                const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+                const asciiMatch = cd.match(/filename="([^"]+)"/i);
                 const ext = (blob.type || '').includes('image') ? (blob.type.includes('png') ? 'png' : 'jpg') : 'pdf';
-                const cleanName = `${(btn.dataset.noteTitle || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
+                let cleanName = `${(btn.dataset.noteTitle || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
+                if (utf8Match && utf8Match[1]) {
+                  try { cleanName = decodeURIComponent(utf8Match[1]); } catch { /* fallback */ }
+                } else if (asciiMatch && asciiMatch[1]) {
+                  cleanName = asciiMatch[1];
+                }
                 triggerBlobDownload(blob, cleanName);
               }
               showToast('Note downloaded successfully!', 'success');
@@ -369,13 +380,19 @@
           btn.addEventListener('click', () => {
             const note = notesCache.find(n => n.id === btn.dataset.noteId);
             if (!note) return;
+            editingOriginalType = note.note_type || 'drive_link';
             document.getElementById('up-edit-id').value = note.id;
             document.getElementById('up-title').value = note.title || '';
-            document.getElementById('up-class').value = note.class_name || 'Class 10';
+            if (note.class_name && !Array.from(upClassEl.options).some(o => o.value === note.class_name)) {
+              upClassEl.innerHTML += `<option value="${escapeHtml(note.class_name)}">${escapeHtml(note.class_name)}</option>`;
+            }
+            upClassEl.value = note.class_name || 'Class 10';
             document.getElementById('up-subject').value = note.subject || '';
             document.getElementById('up-chapter').value = note.chapter || '';
             document.getElementById('up-desc').value = note.description || '';
             document.getElementById('up-drive-url').value = note.drive_url || '';
+            const upFileInp = document.getElementById('up-file');
+            if (upFileInp) upFileInp.value = '';
             setNoteModeUi(note.note_type === 'drive_link');
             document.getElementById('upload-modal-title').textContent = 'Edit Study Material';
             document.getElementById('up-submit-btn').textContent = 'Save Changes';
@@ -429,7 +446,8 @@
         const method = editId ? 'PUT' : 'POST';
 
         if (selectedType === 'file') {
-          if (!editId && !file) { showToast('Please select a file', 'warning'); return; }
+          const needsFile = !editId || editingOriginalType === 'drive_link';
+          if (needsFile && !file) { showToast('Please select a file', 'warning'); return; }
           if (file && file.size > 25 * 1024 * 1024) { showToast('File exceeds 25MB limit', 'warning'); return; }
 
           if (file) {

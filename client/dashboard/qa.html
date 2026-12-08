@@ -319,6 +319,9 @@
 
     document.getElementById('ask-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn?.disabled) return;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         await apiRequest('/qa/questions', {
           method: 'POST',
@@ -335,14 +338,18 @@
         loadQuestions();
       } catch (err) {
         showToast(err.message, 'error');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 
     document.getElementById('answer-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = document.getElementById('answer-text');
+      const submitBtn = e.target.querySelector('button[type="submit"]');
       const text = input.value.trim();
-      if (!text || !currentQuestionId) return;
+      if (!text || !currentQuestionId || submitBtn?.disabled) return;
+      if (submitBtn) submitBtn.disabled = true;
       try {
         await apiRequest(`/qa/questions/${encodeURIComponent(currentQuestionId)}/answers`, {
           method: 'POST',
@@ -354,6 +361,8 @@
         loadQuestions();
       } catch (err) {
         showToast(err.message, 'error');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
 

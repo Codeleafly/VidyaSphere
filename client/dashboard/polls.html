@@ -178,6 +178,8 @@
 
         pollsContainer.querySelectorAll('.vote-action-btn').forEach(btn => {
           btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+            btn.disabled = true;
             try {
               await apiRequest(`/polls/${encodeURIComponent(btn.dataset.pollId)}/vote`, {
                 method: 'POST',
@@ -186,6 +188,7 @@
               showToast('Vote cast successfully!', 'success');
               loadPolls();
             } catch (err) {
+              btn.disabled = false;
               showToast(err.message, 'error');
             }
           });
@@ -230,10 +233,11 @@
         showToast('Please provide at least 2 options', 'error');
         return;
       }
+      const expiresIso = expiresAtVal ? new Date(expiresAtVal).toISOString() : null;
       try {
         await apiRequest('/polls', {
           method: 'POST',
-          body: { question, options, expiresAt: expiresAtVal || null }
+          body: { question, options, expiresAt: expiresIso }
         });
         showToast('Poll created successfully!', 'success');
         closePoll();

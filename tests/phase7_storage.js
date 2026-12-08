@@ -9,7 +9,7 @@
  */
 
 import fs from 'node:fs';
-import { getWeeklyReleaseInfo } from '../worker/utils/githubStorage.js';
+import { getWeeklyReleaseInfo, migratePendingStorageToGitHub } from '../worker/utils/githubStorage.js';
 
 function assertCheck(label, condition) {
   console.log(`✓ [${label}]:`, condition ? 'PASS' : 'FAIL');
@@ -19,7 +19,11 @@ function assertCheck(label, condition) {
 }
 
 async function clientEncryptSample(text) {
-  const raw = new TextEncoder().encode(text);
+  return clientEncryptBinary(new TextEncoder().encode(text));
+}
+
+async function clientEncryptBinary(rawBytes) {
+  const raw = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
   const compStream = new Response(raw).body.pipeThrough(new CompressionStream('gzip'));
   const compressedBuf = await new Response(compStream).arrayBuffer();
 
@@ -37,7 +41,7 @@ async function clientEncryptSample(text) {
   };
 }
 
-async function clientDecryptSample(encArrayBuffer, encKeyB64, encIvB64) {
+async function clientDecryptBinary(encArrayBuffer, encKeyB64, encIvB64) {
   const key = await crypto.subtle.importKey(
     'raw',
     Buffer.from(encKeyB64, 'base64'),
@@ -53,9 +57,23 @@ async function clientDecryptSample(encArrayBuffer, encKeyB64, encIvB64) {
   const u8 = new Uint8Array(decBuf);
   if (u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b) {
     const decompStream = new Response(u8).body.pipeThrough(new DecompressionStream('gzip'));
-    return new TextDecoder().decode(await new Response(decompStream).arrayBuffer());
+    return new Uint8Array(await new Response(decompStream).arrayBuffer());
   }
-  return new TextDecoder().decode(decBuf);
+  return u8;
+}
+
+async function clientDecryptSample(encArrayBuffer, encKeyB64, encIvB64) {
+  const plainBytes = await clientDecryptBinary(encArrayBuffer, encKeyB64, encIvB64);
+  return new TextDecoder().decode(plainBytes);
+}
+
+function bytesEqual(a, b) {
+  if (!(a instanceof Uint8Array) || !(b instanceof Uint8Array)) return false;
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 function createMockGitHubFetch() {
@@ -470,6 +488,23 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   }), ghEnv);
   const archAttDecrypted = await clientDecryptSample(await rArchAttFile.arrayBuffer(), dArchAttAccess.encKey, dArchAttAccess.encIv);
 
+  // Verify archived audit logs are listed and streamable ONLY by Admin
+  const rAdminAuditArchList = await worker.fetch(new Request('http://localhost/api/admin/audit-logs', {
+    headers: { 'Authorization': `Bearer ${adminToken}` },
+  }), ghEnv);
+  const dAdminAuditArchList = await rAdminAuditArchList.json();
+  const auditArchRow = (dAdminAuditArchList.archives || [])[0];
+  const rStuAuditArchBlocked = auditArchRow
+    ? await worker.fetch(new Request(`http://localhost/api/admin/audit-archives/${auditArchRow.id}/raw`, {
+        headers: { 'Authorization': `Bearer ${studentToken}` },
+      }), ghEnv)
+    : { status: 403 };
+  const rAdminAuditArchRaw = auditArchRow
+    ? await worker.fetch(new Request(`http://localhost/api/admin/audit-archives/${auditArchRow.id}/raw`, {
+        headers: { 'Authorization': `Bearer ${adminToken}` },
+      }), ghEnv)
+    : { status: 500 };
+
   assertCheck(
     'Phase 7 - Chat & Audit Archived as Encrypted .enc.txt in GitHub Repo & Purged from D1',
     Boolean(chatTxtFile) &&
@@ -485,7 +520,10 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     rArchAttFile.status === 200 &&
     archAttDecrypted === chatPlaintext &&
     remainingD1Msgs === 0 &&
-    remainingD1Audit === 0
+    remainingD1Audit === 0 &&
+    Boolean(auditArchRow) &&
+    rStuAuditArchBlocked.status === 403 &&
+    rAdminAuditArchRaw.status === 200
   );
 
   // 80. Note Delete Cleans GitHub Asset + 15-Min Idle Worker Reset Runs Cleanly
@@ -510,6 +548,7 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     './client/index.html',
     './client/guide.html',
     './client/admin/index.html',
+    './client/teacher/index.html',
     './client/js/chat/realtime.js',
     './client/js/chat/state.js',
     './client/js/teacher/lessons.js',
@@ -584,5 +623,333 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     adminSeesClass9 &&
     rTchUnassignedUpload.status === 403 &&
     tchSeesClass9
+  );
+
+  // 82. Binary Integrity: Multi-Chunk (>65KB) Arbitrary Bytes (0x00..0xFF, PNG/PDF magic) Encrypted Chat + Unencrypted .gz Note
+  const binarySize = 75000;
+  const rawBinaryChat = new Uint8Array(binarySize);
+  const rawBinaryNote = new Uint8Array(binarySize);
+  // Pseudo-random incompressible-ish binary pattern covering all 0x00..0xFF bytes + PNG & PDF magic headers
+  let seed = 0x13572468;
+  for (let i = 0; i < binarySize; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    rawBinaryChat[i] = (i < 256) ? i : (seed >>> 24);
+    rawBinaryNote[i] = (i < 256) ? (255 - i) : ((seed >>> 16) & 0xff);
+  }
+  // Embed PNG magic at start of chat binary & PDF magic at start of note binary
+  rawBinaryChat.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  rawBinaryNote.set(new TextEncoder().encode('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n'), 0);
+
+  const encBinChat = await clientEncryptBinary(rawBinaryChat);
+  const chatForm = new FormData();
+  chatForm.append('channel', 'school');
+  chatForm.append('content', 'Multi-chunk PNG binary');
+  chatForm.append('isEncrypted', '1');
+  chatForm.append('encKey', encBinChat.encKey);
+  chatForm.append('encIv', encBinChat.encIv);
+  chatForm.append('originalSize', String(encBinChat.originalSize));
+  chatForm.append('originalName', 'diagram_large.png');
+  chatForm.append('originalType', 'image/png');
+  chatForm.append('file', new Blob([encBinChat.encBytes], { type: 'application/octet-stream' }), 'diagram_large.png.enc');
+
+  const rMultiChat = await worker.fetch(new Request('http://localhost/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+    body: chatForm,
+  }), ghEnv);
+  const multiChatId = (await rMultiChat.json()).id;
+  const multiChatChunksD1 = db.prepare(`SELECT COUNT(*) as c FROM message_attachment_chunks WHERE message_id = ?`).get(multiChatId).c;
+
+  const rMultiChatS1 = await worker.fetch(new Request(`http://localhost/api/chat/attachments/${multiChatId}`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const s1ChatPlain = await clientDecryptBinary(await rMultiChatS1.arrayBuffer(), encBinChat.encKey, encBinChat.encIv);
+
+  const noteForm = new FormData();
+  noteForm.append('title', 'Multi-Chunk PDF Binary');
+  noteForm.append('className', 'Class 10');
+  noteForm.append('subject', 'Physics');
+  noteForm.append('noteType', 'file');
+  noteForm.append('file', new Blob([rawBinaryNote], { type: 'application/pdf' }), 'textbook_chunked.pdf');
+
+  const rMultiNote = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${adminToken}` },
+    body: noteForm,
+  }), ghEnv);
+  const multiNoteId = (await rMultiNote.json()).id;
+  const multiNoteChunksD1 = db.prepare(`SELECT COUNT(*) as c FROM note_files WHERE note_id = ?`).get(multiNoteId).c;
+
+  const rMultiNoteS1 = await worker.fetch(new Request(`http://localhost/api/notes/${multiNoteId}/file`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const s1NotePlain = new Uint8Array(await rMultiNoteS1.arrayBuffer());
+
+  // Migrate both multi-chunk payloads to GitHub Releases and verify Stage 2 exact byte-for-byte identity
+  await migratePendingStorageToGitHub(ghEnv, { maxItems: 10 });
+
+  const rMultiChatS2 = await worker.fetch(new Request(`http://localhost/api/chat/attachments/${multiChatId}`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const s2ChatPlain = await clientDecryptBinary(await rMultiChatS2.arrayBuffer(), encBinChat.encKey, encBinChat.encIv);
+
+  const rMultiNoteS2 = await worker.fetch(new Request(`http://localhost/api/notes/${multiNoteId}/file`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const s2NotePlain = new Uint8Array(await rMultiNoteS2.arrayBuffer());
+
+  assertCheck(
+    'Hardening - Multi-Chunk (>65KB) Binary Integrity (Encrypted Chat + .gz Note)',
+    rMultiChat.status === 201 &&
+    multiChatChunksD1 >= 2 &&
+    bytesEqual(s1ChatPlain, rawBinaryChat) &&
+    bytesEqual(s2ChatPlain, rawBinaryChat) &&
+    rMultiNote.status === 201 &&
+    multiNoteChunksD1 >= 2 &&
+    bytesEqual(s1NotePlain, rawBinaryNote) &&
+    bytesEqual(s2NotePlain, rawBinaryNote)
+  );
+
+  // 83. 0-Byte Files, Non-ASCII Content-Disposition & Malformed Base64 (400)
+  const zeroFormNote = new FormData();
+  zeroFormNote.append('title', 'Empty Zero Byte');
+  zeroFormNote.append('className', 'Class 10');
+  zeroFormNote.append('subject', 'Science');
+  zeroFormNote.append('noteType', 'file');
+  zeroFormNote.append('file', new Blob([], { type: 'application/pdf' }), 'empty.pdf');
+  const rZeroNote = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${adminToken}` },
+    body: zeroFormNote,
+  }), ghEnv);
+  const zeroNoteId = (await rZeroNote.json()).id;
+  const rZeroNoteFile = await worker.fetch(new Request(`http://localhost/api/notes/${zeroNoteId}/file`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const zeroNoteBytes = new Uint8Array(await rZeroNoteFile.arrayBuffer());
+
+  const encZeroChat = await clientEncryptBinary(new Uint8Array(0));
+  const rNonAsciiChat = await worker.fetch(new Request('http://localhost/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${studentToken}` },
+    body: JSON.stringify({
+      channel: 'school',
+      content: 'Non-ASCII & 0-byte attachment',
+      isEncrypted: true,
+      encKey: encZeroChat.encKey,
+      encIv: encZeroChat.encIv,
+      originalSize: 0,
+      originalName: 'हिंदी_नोट्स (2026).pdf',
+      originalType: 'application/pdf',
+      fileBase64: encZeroChat.encB64,
+    }),
+  }), ghEnv);
+  const nonAsciiId = (await rNonAsciiChat.json()).id;
+  const rNonAsciiFile = await worker.fetch(new Request(`http://localhost/api/chat/attachments/${nonAsciiId}`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const cdHeader = rNonAsciiFile.headers.get('Content-Disposition') || '';
+  const zeroChatDec = await clientDecryptBinary(await rNonAsciiFile.arrayBuffer(), encZeroChat.encKey, encZeroChat.encIv);
+
+  const rBadB64 = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      title: 'Bad Base64',
+      className: 'Class 10',
+      subject: 'Science',
+      noteType: 'file',
+      fileBase64: '%%%not-valid-base64%%%',
+    }),
+  }), ghEnv);
+
+  assertCheck(
+    'Hardening - 0-Byte Round-Trip, Non-ASCII Content-Disposition & Malformed Base64 (400)',
+    rZeroNote.status === 201 &&
+    rZeroNoteFile.status === 200 &&
+    zeroNoteBytes.byteLength === 0 &&
+    rNonAsciiChat.status === 201 &&
+    rNonAsciiFile.status === 200 &&
+    cdHeader.includes("filename*=UTF-8''") &&
+    cdHeader.includes('.pdf.enc') &&
+    zeroChatDec.byteLength === 0 &&
+    rBadB64.status === 400
+  );
+
+  // 84. CRLF (\r\n\r\n) VIDYASPHERE-ENC-V1 .enc.txt Parsing Compatibility
+  const sampleJsonObj = { channel: 'school', messages: [{ id: 'crlf_1', content: 'CRLF test ok' }] };
+  const sampleComp = new Uint8Array(await new Response(new Response(JSON.stringify(sampleJsonObj)).body.pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const crlfEnc = await clientEncryptBinary(sampleComp);
+  const rawCrlfArchive = [
+    'VIDYASPHERE-ENC-V1',
+    'ALG:AES-256-GCM+GZIP',
+    'TYPE:chat',
+    'COUNT:1',
+    '',
+    Buffer.from(
+      await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: Buffer.from(crlfEnc.encIv, 'base64') },
+        await crypto.subtle.importKey('raw', Buffer.from(crlfEnc.encKey, 'base64'), { name: 'AES-GCM' }, false, ['encrypt']),
+        sampleComp
+      )
+    ).toString('base64'),
+  ].join('\r\n');
+  const crlfMatch = rawCrlfArchive.match(/\r?\n\r?\n/);
+  const crlfB64 = (crlfMatch ? rawCrlfArchive.slice(crlfMatch.index + crlfMatch[0].length) : rawCrlfArchive).replace(/\s+/g, '');
+  const crlfDecoded = JSON.parse(await clientDecryptSample(Buffer.from(crlfB64, 'base64'), crlfEnc.encKey, crlfEnc.encIv));
+
+  assertCheck(
+    'Hardening - CRLF (\\r\\n\\r\\n) VIDYASPHERE-ENC-V1 Archive Parsing',
+    crlfDecoded.messages?.[0]?.content === 'CRLF test ok'
+  );
+
+  // 85. Partial GitHub 500 Failure Safety (D1 Chunks Preserved) & No Fake Fallback on Cloud 503
+  const failUploadEnv = {
+    ...ghEnv,
+    GITHUB_FETCH: async (url, init = {}) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'uploads.github.com') {
+        return new Response('GitHub Upload 500', { status: 500 });
+      }
+      if (parsed.hostname === 'api.github.com' && (init.method || 'GET') === 'GET' && parsed.pathname.includes('/releases/assets/')) {
+        return new Response('Upstream 503', { status: 503 });
+      }
+      if (parsed.hostname === 'github.com') {
+        return new Response('Upstream 503', { status: 503 });
+      }
+      return ghMock.mockFetch(url, init);
+    },
+  };
+
+  const failMigRes = await migratePendingStorageToGitHub(failUploadEnv, { maxItems: 5 });
+  const zeroNoteState = db.prepare(`SELECT storage_state FROM notes WHERE id = ?`).get(zeroNoteId);
+  const zeroNoteChunksLeft = db.prepare(`SELECT COUNT(*) as c FROM note_files WHERE note_id = ?`).get(zeroNoteId).c;
+  const rFailedCloudNote = await worker.fetch(new Request(`http://localhost/api/notes/${multiNoteId}/file`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), failUploadEnv);
+
+  assertCheck(
+    'Hardening - Partial GitHub 500 Preserves D1 Chunks & Cloud Error Returns 502 (No Fake Text)',
+    failMigRes.errors.length >= 1 &&
+    zeroNoteState.storage_state === 'd1_pending' &&
+    zeroNoteChunksLeft >= 1 &&
+    rFailedCloudNote.status === 502
+  );
+
+  // 86. GitHub Release 1000-Asset Shard Rollover (-p2)
+  const shardBaseTag = getWeeklyReleaseInfo('notes', '2026-2027').baseTag;
+  const overflowEnv = {
+    ...ghEnv,
+    GITHUB_FETCH: async (url, init = {}) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'uploads.github.com' && parsed.pathname.includes(`/releases/${ghMock.releases.get(shardBaseTag)?.id}/`)) {
+        return new Response(JSON.stringify({ message: 'Too many assets: limit 1000 assets per release' }), { status: 422 });
+      }
+      return ghMock.mockFetch(url, init);
+    },
+  };
+  const shardMigRes = await migratePendingStorageToGitHub(overflowEnv, { maxItems: 5 });
+  const rolledNoteRow = db.prepare(`SELECT storage_state, github_release_tag FROM notes WHERE id = ?`).get(zeroNoteId);
+  assertCheck(
+    'Hardening - Release 1000-Asset Limit Automatic Shard Rollover (-p2)',
+    shardMigRes.migratedNotes >= 1 &&
+    rolledNoteRow.storage_state === 'github_release' &&
+    rolledNoteRow.github_release_tag === `${shardBaseTag}-p2`
+  );
+
+  // Clean up test notes created in 82-86
+  await worker.fetch(new Request(`http://localhost/api/notes/${multiNoteId}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${adminToken}` } }), ghEnv);
+  await worker.fetch(new Request(`http://localhost/api/notes/${zeroNoteId}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${adminToken}` } }), ghEnv);
+
+  // 87. Dynamic Academic Year in GET /api/exams
+  await worker.fetch(new Request('http://localhost/api/admin/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({ key: 'academic_year', value: '2027-2028' }),
+  }), ghEnv);
+  const rNewYearExam = await worker.fetch(new Request('http://localhost/api/admin/exams', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({ title: '2027-28 Unit Exam', className: 'Class 10', subject: 'Science', examDate: '2027-07-10' }),
+  }), ghEnv);
+  const newYearExamId = (await rNewYearExam.json()).id;
+  const rFetchExamsNewYear = await worker.fetch(new Request('http://localhost/api/exams'), ghEnv);
+  const dFetchExamsNewYear = await rFetchExamsNewYear.json();
+  await worker.fetch(new Request(`http://localhost/api/admin/exams/${newYearExamId}`, { method: 'DELETE', headers: { 'Authorization': `Bearer ${adminToken}` } }), ghEnv);
+  await worker.fetch(new Request('http://localhost/api/admin/settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({ key: 'academic_year', value: '2026-2027' }),
+  }), ghEnv);
+
+  assertCheck(
+    'Hardening - GET /api/exams Reads Dynamic Active Academic Year',
+    rNewYearExam.status === 201 && (dFetchExamsNewYear.exams || []).some(e => e.id === newYearExamId)
+  );
+
+  // 88. Foreign-Key-Safe User Deletion (PRAGMA foreign_keys = ON) + Cloud Asset Cleanup
+  const rFkReg = await worker.fetch(new Request('http://localhost/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fullName: 'Cascade Test User',
+      className: 'Class 10',
+      division: 'A',
+      rollNumber: '99',
+      username: 'fk_cleanup_user',
+      password: 'fkPassword123',
+    }),
+  }), ghEnv);
+  const fkUserId = (await rFkReg.json()).user.id;
+  await worker.fetch(new Request('http://localhost/api/admin/approve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({ userId: fkUserId }),
+  }), ghEnv);
+  const fkToken = (await (await worker.fetch(new Request('http://localhost/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'fk_cleanup_user', password: 'fkPassword123' }),
+  }), ghEnv)).json()).token;
+
+  const rFkNote = await worker.fetch(new Request('http://localhost/api/notes/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${fkToken}` },
+    body: JSON.stringify({ title: 'FK Note', className: 'Class 10', subject: 'Science' }),
+  }), ghEnv);
+  const fkNoteId = (await rFkNote.json()).id;
+  await migratePendingStorageToGitHub(ghEnv, { maxItems: 5 });
+  const fkNoteAssetId = db.prepare(`SELECT github_asset_id FROM notes WHERE id = ?`).get(fkNoteId).github_asset_id;
+
+  const rFkQ = await worker.fetch(new Request('http://localhost/api/qa/questions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${fkToken}` },
+    body: JSON.stringify({ title: 'FK Q', description: 'Desc', subject: 'Science', className: 'Class 10' }),
+  }), ghEnv);
+  const fkQId = (await rFkQ.json()).id;
+  await worker.fetch(new Request(`http://localhost/api/qa/questions/${fkQId}/answers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${fkToken}` },
+    body: JSON.stringify({ answerText: 'FK Answer' }),
+  }), ghEnv);
+  await worker.fetch(new Request('http://localhost/api/polls', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${fkToken}` },
+    body: JSON.stringify({ question: 'FK Poll?', options: ['A', 'B'] }),
+  }), ghEnv);
+
+  db.exec('PRAGMA foreign_keys = ON;');
+  const rFkDel = await worker.fetch(new Request(`http://localhost/api/admin/users/${fkUserId}`, {
+    method: 'DELETE',
+    headers: { 'Authorization': `Bearer ${adminToken}` },
+  }), ghEnv);
+  db.exec('PRAGMA foreign_keys = OFF;');
+
+  assertCheck(
+    'Hardening - Foreign-Key-Safe User Delete (D1 PRAGMA foreign_keys = ON) & Asset Cleanup',
+    rFkDel.status === 200 &&
+    Boolean(fkNoteAssetId) &&
+    ghMock.deletedAssetIds.includes(fkNoteAssetId) &&
+    !db.prepare(`SELECT id FROM profiles WHERE id = ?`).get(fkUserId)
   );
 }

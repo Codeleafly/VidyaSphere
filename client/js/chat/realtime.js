@@ -91,27 +91,39 @@ export function clearReplyTarget() {
   replyPreviewBar?.classList.remove('flex');
 }
 
+function revokePreviewUrls(rootEl) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll('.img-preview-slot[data-object-url]').forEach(slot => {
+    try { URL.revokeObjectURL(slot.dataset.objectUrl); } catch { /* ignore */ }
+    delete slot.dataset.objectUrl;
+  });
+}
+
 export async function loadMessages() {
   const { messagesContainer } = getDom();
+  const expectedChannel = chatState.currentChannel;
   try {
-    const params = [`channel=${encodeURIComponent(chatState.currentChannel)}`];
+    const params = [`channel=${encodeURIComponent(expectedChannel)}`];
     if (chatState.searchQuery) params.push(`search=${encodeURIComponent(chatState.searchQuery)}`);
 
     const res = await apiRequest(`/chat/messages?${params.join('&')}`);
+    if (chatState.currentChannel !== expectedChannel) return;
     let messages = res.messages || [];
     const archives = res.archives || [];
     renderPinnedBar(res.pinnedMessages || []);
 
+    revokePreviewUrls(messagesContainer);
     chatState.knownMessageIds.clear();
     chatState.lastMessageCreatedAt = null;
     chatState.lastRenderedDateKey = null;
     chatState.pendingArchives = archives.slice();
 
-    // Hydrate latest encrypted .enc.txt archive automatically when D1 buffer is light
+    // Hydrate latest archive automatically when buffer is light
     if (!chatState.searchQuery && chatState.pendingArchives.length > 0 && messages.length < 40 && canClientEncrypt()) {
       const latestArchive = chatState.pendingArchives.shift();
       try {
         const decrypted = await fetchAndDecryptRepoArchive(latestArchive, getToken());
+        if (chatState.currentChannel !== expectedChannel) return;
         if (Array.isArray(decrypted?.messages) && decrypted.messages.length > 0) {
           const seen = new Set(messages.map(m => m.id));
           const archivedMsgs = decrypted.messages.filter(m => !seen.has(m.id));
@@ -173,16 +185,18 @@ export async function loadMessages() {
 
 export async function syncNewMessages() {
   const { messagesContainer } = getDom();
-  if (chatState.isSyncing || !chatState.currentChannel || chatState.searchQuery) return;
+  const expectedChannel = chatState.currentChannel;
+  if (chatState.isSyncing || !expectedChannel || chatState.searchQuery) return;
   chatState.isSyncing = true;
 
   try {
-    const queryParams = [`channel=${encodeURIComponent(chatState.currentChannel)}`];
+    const queryParams = [`channel=${encodeURIComponent(expectedChannel)}`];
     if (chatState.lastMessageCreatedAt) {
       queryParams.push(`since=${encodeURIComponent(chatState.lastMessageCreatedAt)}`);
     }
 
     const res = await apiRequest(`/chat/messages?${queryParams.join('&')}`);
+    if (chatState.currentChannel !== expectedChannel) return;
     const newMessages = res.messages || [];
     if (res.pinnedMessages) renderPinnedBar(res.pinnedMessages);
 
@@ -309,8 +323,15 @@ export function attachMessageActionListeners() {
       if (!slot) return;
       if (!slot.classList.contains('hidden')) {
         slot.classList.add('hidden');
+        btn.textContent = 'Preview';
         return;
       }
+      if (slot.dataset.previewLoaded === '1') {
+        slot.classList.remove('hidden');
+        btn.textContent = 'Hide';
+        return;
+      }
+      if (btn.disabled) return;
       try {
         btn.disabled = true;
         btn.textContent = 'Loading...';
@@ -320,7 +341,12 @@ export function attachMessageActionListeners() {
           token: getToken(),
           fallbackType: 'image/jpeg',
         });
+        if (slot.dataset.objectUrl) {
+          try { URL.revokeObjectURL(slot.dataset.objectUrl); } catch { /* ignore */ }
+        }
         const url = URL.createObjectURL(blob);
+        slot.dataset.objectUrl = url;
+        slot.dataset.previewLoaded = '1';
         slot.innerHTML = `<img src="${url}" alt="Attachment preview" class="max-h-64 w-full object-contain rounded-xl bg-black/5">`;
         slot.classList.remove('hidden');
         btn.textContent = 'Hide';
@@ -337,9 +363,11 @@ export function attachMessageActionListeners() {
     if (btn.dataset.bound) return;
     btn.dataset.bound = '1';
     btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
       const msgId = btn.dataset.msgId;
       const filename = btn.dataset.filename;
       try {
+        btn.disabled = true;
         showToast('Downloading attachment...', 'info');
         const { blob, fileName } = await fetchAndDecryptBlob({
           accessEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}/access`,
@@ -351,6 +379,8 @@ export function attachMessageActionListeners() {
         showToast('Downloaded in original quality!', 'success');
       } catch (e) {
         showToast(e.message, 'error');
+      } finally {
+        btn.disabled = false;
       }
     });
   });
@@ -390,7 +420,9 @@ export function attachMessageActionListeners() {
       try {
         await apiRequest(`/chat/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' });
         showToast('Message deleted', 'info');
-        document.getElementById(`msg-${msgId}`)?.remove();
+        const el = document.getElementById(`msg-${msgId}`);
+        revokePreviewUrls(el);
+        el?.remove();
       } catch (e) {
         showToast(e.message, 'error');
       }
@@ -401,7 +433,7 @@ export function attachMessageActionListeners() {
 function updateMessageReactionsInDom(msgId, reactions) {
   const msgEl = document.getElementById(`msg-${msgId}`);
   if (!msgEl) return;
-  const existingBar = msgEl.querySelector(`[data-reactions-for="${msgId}"]`);
+  const existingBar = msgEl.querySelector(`[data-reactions-for="${CSS.escape(msgId)}"]`);
   const newHtml = renderReactionsHtml({ id: msgId, reactions });
   if (existingBar) {
     if (newHtml) {
@@ -594,9 +626,18 @@ function renderTypingBar() {
   }
 }
 
+let wsReconnectTimer = null;
+
 export function connectWebSocket(onDmUpdate) {
   const token = getToken();
   if (!token) return;
+  if (chatState.ws && (chatState.ws.readyState === WebSocket.OPEN || chatState.ws.readyState === WebSocket.CONNECTING)) {
+    return;
+  }
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
 
   const { connectionStatus, connectionDot, onlineCountBadge, messagesContainer } = getDom();
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -651,7 +692,9 @@ export function connectWebSocket(onDmUpdate) {
           return;
         }
         if (data.type === 'message_deleted' && matchesChannel && data.id) {
-          document.getElementById(`msg-${data.id}`)?.remove();
+          const el = document.getElementById(`msg-${data.id}`);
+          revokePreviewUrls(el);
+          el?.remove();
           return;
         }
         if (data.type === 'message_pinned' && matchesChannel) {
@@ -700,14 +743,19 @@ export function connectWebSocket(onDmUpdate) {
 
     ws.onclose = () => {
       if (chatState.wsPingTimer) clearInterval(chatState.wsPingTimer);
+      if (chatState.ws === ws) chatState.ws = null;
       if (connectionStatus) connectionStatus.textContent = 'Auto-Sync';
       if (connectionDot) connectionDot.className = 'w-2 h-2 rounded-full bg-amber-500 shrink-0';
       if (onlineCountBadge) onlineCountBadge.classList.add('hidden');
-      setTimeout(() => connectWebSocket(onDmUpdate), 4000);
+      if (!wsReconnectTimer) {
+        wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(onDmUpdate); }, 4000);
+      }
     };
 
     ws.onerror = () => ws.close();
   } catch {
-    setTimeout(() => connectWebSocket(onDmUpdate), 5000);
+    if (!wsReconnectTimer) {
+      wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(onDmUpdate); }, 5000);
+    }
   }
 }

@@ -59,7 +59,10 @@ export async function handleLessonsRoutes(request, env, path, method) {
       const body = await request.json();
       const { title, className, subject, chapter = '', summary = '', videoUrl = '', resourceUrl = '' } = body;
 
-      if (!title || !className || !subject) {
+      const cleanTitle = String(title || '').trim();
+      const cleanClass = String(className || '').trim();
+      const cleanSubject = String(subject || '').trim();
+      if (!cleanTitle || !cleanClass || !cleanSubject) {
         return errorResponse('Lesson title, className, and subject are required', 400);
       }
 
@@ -82,9 +85,9 @@ export async function handleLessonsRoutes(request, env, path, method) {
       ).bind(
         id,
         auth.user.id,
-        title.trim(),
-        className.trim(),
-        subject.trim(),
+        cleanTitle,
+        cleanClass,
+        cleanSubject,
         String(chapter || '').trim(),
         String(summary || '').trim(),
         videoCheck ? videoCheck.url : null,
@@ -104,6 +107,7 @@ export async function handleLessonsRoutes(request, env, path, method) {
     if (auth.error) return auth.error;
 
     const id = path.replace('/api/lessons/', '').trim();
+    if (!id || id.includes('/')) return errorResponse('Invalid lesson ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM lessons WHERE id = ?`).bind(id).first();
     if (!existing) return errorResponse('Lesson not found', 404);
 
@@ -155,6 +159,7 @@ export async function handleLessonsRoutes(request, env, path, method) {
     if (auth.error) return auth.error;
 
     const id = path.replace('/api/lessons/', '').trim();
+    if (!id || id.includes('/')) return errorResponse('Invalid lesson ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM lessons WHERE id = ?`).bind(id).first();
     if (!existing) return errorResponse('Lesson not found', 404);
 

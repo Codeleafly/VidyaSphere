@@ -3,12 +3,13 @@
  */
 
 import { errorResponse, successResponse, corsHeaders } from '../../utils/response.js';
-import { compressData, decompressData, toUint8Array } from '../../utils/compression.js';
+import { compressData, decompressData, toUint8Array, decodeBase64Strict, buildContentDisposition } from '../../utils/compression.js';
 import {
   validateEncryptedMetadata,
   deleteGitHubAsset,
   streamGitHubReleaseAsset,
   assembleChatAttachmentBytes,
+  storeBinaryChunks,
   streamRawRepoFile,
 } from '../../utils/githubStorage.js';
 import { generateId } from '../../auth/crypto.js';
@@ -141,7 +142,7 @@ export async function handleMessageRoutes(request, env, path, method) {
         FROM messages m
         JOIN profiles p ON m.sender_id = p.id
         WHERE m.channel IN (${placeholders})
-          AND datetime(m.created_at) > datetime(?)
+          AND datetime(m.created_at) >= datetime(?)
         ORDER BY m.created_at ASC, m.rowid ASC LIMIT 100
       `).bind(...matchChannels, since).all();
       messages = (results || []).map(sanitizeMessageRow);
@@ -228,7 +229,7 @@ export async function handleMessageRoutes(request, env, path, method) {
         replyToId = (formData.get('replyToId') || '').toString().trim() || null;
         const file = formData.get('file');
 
-        if (file && typeof file === 'object' && file.name) {
+        if (file && typeof file === 'object' && typeof file.arrayBuffer === 'function' && file.name) {
           isEncrypted = formData.get('isEncrypted') === '1' || formData.get('isEncrypted') === 'true';
           encKey = formData.get('encKey') ? String(formData.get('encKey')) : null;
           encIv = formData.get('encIv') ? String(formData.get('encIv')) : null;
@@ -242,21 +243,22 @@ export async function handleMessageRoutes(request, env, path, method) {
         }
       } else {
         const body = await request.json();
-        content = (body.content || '').trim();
-        channel = (body.channel || 'school').trim();
-        replyToId = (body.replyToId || '').toString().trim() || null;
+        content = String(body.content || '').trim();
+        channel = String(body.channel || 'school').trim();
+        replyToId = String(body.replyToId || '').trim() || null;
 
-        if (body.fileBase64 && (body.originalName || body.fileName)) {
+        if (typeof body.fileBase64 === 'string' && (body.originalName || body.fileName)) {
           isEncrypted = body.isEncrypted === true || body.isEncrypted === 1 || body.isEncrypted === '1';
           encKey = body.encKey || null;
           encIv = body.encIv || null;
           const origSize = Number(body.originalSize || 0);
-          fileName = body.originalName || body.fileName;
-          fileType = body.originalType || body.fileType || 'application/octet-stream';
-          const binary = atob(body.fileBase64);
-          const u8 = new Uint8Array(binary.length);
-          for (let i = 0; i < binary.length; i++) u8[i] = binary.charCodeAt(i);
-          fileBuffer = u8.buffer;
+          fileName = String(body.originalName || body.fileName).trim();
+          fileType = String(body.originalType || body.fileType || 'application/octet-stream').trim();
+          try {
+            fileBuffer = decodeBase64Strict(body.fileBase64);
+          } catch {
+            return errorResponse('Malformed base64 attachment payload', 400);
+          }
           fileSize = origSize > 0 ? origSize : fileBuffer.byteLength;
         }
       }
@@ -350,7 +352,8 @@ export async function handleMessageRoutes(request, env, path, method) {
            FROM messages m LEFT JOIN profiles p ON m.sender_id = p.id
            WHERE m.id = ?`
         ).bind(replyToId).first();
-        if (parent && parent.channel === channel) {
+        const parentChannel = parent ? (parent.channel.startsWith('dm_') ? parseDmId(parent.channel) : parent.channel) : null;
+        if (parent && parentChannel === channel) {
           replyPreviewObj = {
             id: parent.id,
             senderName: parent.sender_name || 'User',
@@ -398,19 +401,7 @@ export async function handleMessageRoutes(request, env, path, method) {
             ? toUint8Array(fileBuffer)
             : new Uint8Array(await compressData(fileBuffer));
 
-          const CHUNK_SIZE = 60000;
-          const chunkQueries = [];
-          let chunkIdx = 0;
-          for (let i = 0; i < bytesToStore.length; i += CHUNK_SIZE) {
-            const slice = bytesToStore.slice(i, i + CHUNK_SIZE);
-            chunkQueries.push(
-              env.DB.prepare(`INSERT INTO message_attachment_chunks (message_id, chunk_index, chunk_data) VALUES (?, ?, ?)`)
-                .bind(msgId, chunkIdx++, slice)
-            );
-          }
-          for (let i = 0; i < chunkQueries.length; i += 20) {
-            await env.DB.batch(chunkQueries.slice(i, i + 20));
-          }
+          await storeBinaryChunks(env, 'message_attachment_chunks', 'message_id', msgId, bytesToStore);
         } catch (attErr) {
           await env.DB.prepare(`DELETE FROM messages WHERE id = ?`).bind(msgId).run().catch(() => {});
           return errorResponse(`Attachment storage failed: ${attErr.message}`, 500);
@@ -418,7 +409,7 @@ export async function handleMessageRoutes(request, env, path, method) {
       }
 
       const isRoot = isRootAdminAccount(auth.user);
-      const nowIso = new Date().toISOString();
+      const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
       const responsePayload = {
         id: msgId,
         sender_id: auth.user.id,
@@ -474,7 +465,9 @@ export async function handleMessageRoutes(request, env, path, method) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const msgId = path.split('/')[4];
+    const parts = path.split('/');
+    const msgId = parts.length === 6 ? parts[4] : '';
+    if (!msgId) return errorResponse('Invalid message ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
     if (!existing) return errorResponse('Message not found', 404);
 
@@ -529,7 +522,9 @@ export async function handleMessageRoutes(request, env, path, method) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const msgId = path.split('/')[4];
+    const parts = path.split('/');
+    const msgId = parts.length === 5 ? parts[4] : '';
+    if (!msgId) return errorResponse('Invalid message ID', 400);
 
     try {
       const body = await request.json();
@@ -571,7 +566,9 @@ export async function handleMessageRoutes(request, env, path, method) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const msgId = path.split('/')[4];
+    const parts = path.split('/');
+    const msgId = parts.length === 6 ? parts[4] : '';
+    if (!msgId) return errorResponse('Invalid message ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
     if (!existing) return errorResponse('Message not found', 404);
 
@@ -617,7 +614,9 @@ export async function handleMessageRoutes(request, env, path, method) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const msgId = path.split('/')[4];
+    const parts = path.split('/');
+    const msgId = parts.length === 5 ? parts[4] : '';
+    if (!msgId) return errorResponse('Invalid message ID', 400);
 
     try {
       const existing = await env.DB.prepare(`
@@ -770,10 +769,11 @@ export async function handleMessageRoutes(request, env, path, method) {
       if (access.error) return access.error;
     }
 
-    const cleanFilename = (msg.attachment_name || 'download').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const rawAttName = msg.attachment_name || 'download';
 
     // Phase 7: Encrypted chat attachments stream raw ciphertext (.enc) from GitHub Release or D1 staging
     if (msg.is_encrypted === 1) {
+      let ghFailedStatus = null;
       if (msg.storage_state === 'github_release' && (msg.release_asset_url || msg.github_asset_id)) {
         try {
           const ghRes = await streamGitHubReleaseAsset(env, msg.release_asset_url, msg.github_asset_id);
@@ -781,7 +781,7 @@ export async function handleMessageRoutes(request, env, path, method) {
             return new Response(ghRes.body, {
               headers: {
                 'Content-Type': 'application/octet-stream',
-                'Content-Disposition': `attachment; filename="${cleanFilename}.enc"`,
+                'Content-Disposition': buildContentDisposition('attachment', rawAttName, '.enc'),
                 'X-VS-Encrypted': '1',
                 'X-VS-Storage-State': 'github_release',
                 'Cache-Control': 'public, max-age=86400',
@@ -789,18 +789,25 @@ export async function handleMessageRoutes(request, env, path, method) {
               },
             });
           }
+          ghFailedStatus = ghRes.status || 502;
         } catch (ghErr) {
+          ghFailedStatus = 502;
           console.error('GitHub Release chat stream error:', ghErr);
         }
       }
 
       const u8 = await assembleChatAttachmentBytes(env, msgId);
-      if (!u8 || u8.byteLength === 0) return errorResponse('Encrypted attachment not found or already purged', 404);
+      if (!u8 || u8.byteLength === 0) {
+        if (msg.storage_state === 'github_release' && ghFailedStatus && ghFailedStatus !== 404) {
+          return errorResponse(`Cloud attachment temporarily unavailable (${ghFailedStatus})`, 502);
+        }
+        return errorResponse('Encrypted attachment not found or already purged', 404);
+      }
 
       return new Response(u8, {
         headers: {
           'Content-Type': 'application/octet-stream',
-          'Content-Disposition': `attachment; filename="${cleanFilename}.enc"`,
+          'Content-Disposition': buildContentDisposition('attachment', rawAttName, '.enc'),
           'X-VS-Encrypted': '1',
           'X-VS-Storage-State': msg.storage_state || 'd1_pending',
           ...corsHeaders(),
@@ -814,12 +821,12 @@ export async function handleMessageRoutes(request, env, path, method) {
     try {
       const u8 = toUint8Array(legacyBytes);
       const isGzip = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
-      const outputBuffer = isGzip ? await decompressData(u8.buffer) : u8.buffer;
+      const outputBytes = isGzip ? new Uint8Array(await decompressData(u8)) : u8;
 
-      return new Response(outputBuffer, {
+      return new Response(outputBytes, {
         headers: {
           'Content-Type': msg.attachment_type || 'application/octet-stream',
-          'Content-Disposition': `inline; filename="${cleanFilename}"`,
+          'Content-Disposition': buildContentDisposition('inline', rawAttName),
           'Cache-Control': 'public, max-age=86400',
           ...corsHeaders(),
         }

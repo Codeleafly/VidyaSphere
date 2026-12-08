@@ -184,11 +184,24 @@ const server = http.createServer(async (req, res) => {
   }
 
   // Handle Static Files (from ./client/)
-  let cleanPath = decodeURIComponent(url.pathname);
+  let cleanPath;
+  try {
+    cleanPath = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
   if (cleanPath === '/') cleanPath = '/index.html';
   if (cleanPath === '/favicon.ico') cleanPath = '/icon.png';
 
-  let filePath = path.join('./client', cleanPath);
+  const clientRoot = path.resolve('./client');
+  let filePath = path.resolve(clientRoot, cleanPath.replace(/^\/+/, ''));
+  if (filePath !== clientRoot && !filePath.startsWith(clientRoot + path.sep)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden');
+    return;
+  }
 
   // If directory, look for index.html
   if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
