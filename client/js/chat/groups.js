@@ -100,6 +100,10 @@ export async function loadGroupsList(openGroupId = null) {
 
 export function selectGroupConversation(data) {
   clearReplyTarget();
+  chatState.searchQuery = '';
+  const searchInp = document.getElementById('chat-msg-search-input');
+  if (searchInp) searchInp.value = '';
+  document.getElementById('chat-search-bar')?.classList.add('hidden');
   const {
     channelNameEl, chatSubtitleEl, currentChatIcon,
     groupInfoBtn, groupMembersCountBadge, dmPermissionBanner,

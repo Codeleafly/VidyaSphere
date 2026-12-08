@@ -128,7 +128,10 @@ export async function handleQuizzesRoutes(request, env, path, method) {
       const body = await request.json();
       const { title, className, subject, chapter = '', questions, isPublished = true } = body;
 
-      if (!title || !className || !subject) {
+      const cleanTitle = String(title || '').trim();
+      const cleanClass = String(className || '').trim();
+      const cleanSubject = String(subject || '').trim();
+      if (!cleanTitle || !cleanClass || !cleanSubject) {
         return errorResponse('Quiz title, className, and subject are required', 400);
       }
 
@@ -142,9 +145,9 @@ export async function handleQuizzesRoutes(request, env, path, method) {
       ).bind(
         id,
         auth.user.id,
-        title.trim(),
-        className.trim(),
-        subject.trim(),
+        cleanTitle,
+        cleanClass,
+        cleanSubject,
         String(chapter || '').trim(),
         JSON.stringify(check.questions),
         isPublished ? 1 : 0
@@ -206,13 +209,14 @@ export async function handleQuizzesRoutes(request, env, path, method) {
       let score = 0;
       const review = questions.map((q, idx) => {
         const selectedIndex = Number(answers[idx]);
-        const isCorrect = selectedIndex === q.correctIndex;
+        const validChoice = Number.isInteger(selectedIndex) && selectedIndex >= 0 && selectedIndex < q.options.length;
+        const isCorrect = validChoice && selectedIndex === q.correctIndex;
         if (isCorrect) score++;
         return {
           index: idx,
           question: q.question,
           options: q.options,
-          selectedIndex,
+          selectedIndex: validChoice ? selectedIndex : -1,
           correctIndex: q.correctIndex,
           isCorrect,
           explanation: q.explanation || '',

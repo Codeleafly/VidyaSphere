@@ -148,7 +148,7 @@ export async function hashPassword(password, saltHex = null) {
  */
 export async function verifyPassword(password, storedHash, storedSalt) {
   const { hash } = await hashPassword(password, storedSalt);
-  return hash === storedHash;
+  return timingSafeEqual(hash, storedHash);
 }
 
 /**

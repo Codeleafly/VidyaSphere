@@ -475,10 +475,11 @@
     <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-md p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-        <h3 class="text-base font-extrabold">Upload Verified Note</h3>
+        <h3 id="t-note-modal-title" class="text-base font-extrabold">Upload Verified Note</h3>
         <button id="close-t-note-modal" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="t-note-form" class="space-y-3 text-xs">
+        <input type="hidden" id="tn-edit-id" value="">
         <div>
           <label class="block font-bold text-slate-600 mb-1">Title</label>
           <input type="text" id="tn-title" required class="m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-sm">
@@ -515,7 +516,7 @@
         <div id="tn-file-wrap" class="hidden">
           <input type="file" id="tn-file" accept="application/pdf,image/*" class="w-full text-xs">
         </div>
-        <button type="submit" class="m3-btn-primary w-full py-3 text-xs">Publish Verified Note</button>
+        <button type="submit" id="tn-submit-btn" class="m3-btn-primary w-full py-3 text-xs">Publish Verified Note</button>
       </form>
     </div>
   </div>

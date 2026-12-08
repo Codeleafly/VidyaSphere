@@ -87,7 +87,11 @@ export async function handleQARoutes(request, env, path, method) {
       const body = await request.json();
       const { title, description, subject, className } = body;
 
-      if (!title || !description || !subject || !className) {
+      const cleanTitle = String(title || '').trim();
+      const cleanDesc = String(description || '').trim();
+      const cleanSubject = String(subject || '').trim();
+      const cleanClass = String(className || '').trim();
+      if (!cleanTitle || !cleanDesc || !cleanSubject || !cleanClass) {
         return errorResponse('Title, description, subject, and class are required');
       }
 
@@ -96,7 +100,7 @@ export async function handleQARoutes(request, env, path, method) {
       await env.DB.prepare(
         `INSERT INTO questions (id, author_id, title, description, subject, class_name)
          VALUES (?, ?, ?, ?, ?, ?)`
-      ).bind(id, auth.user.id, title.trim(), description.trim(), subject.trim(), className.trim()).run();
+      ).bind(id, auth.user.id, cleanTitle, cleanDesc, cleanSubject, cleanClass).run();
 
       return successResponse({ id }, 'Question posted successfully', 201);
     } catch (err) {

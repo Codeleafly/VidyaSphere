@@ -111,6 +111,10 @@ function activateChannel(channel, title, activeBtn = null) {
 
   closeChannelsDrawer();
   clearReplyTarget();
+  chatState.searchQuery = '';
+  const searchInp = document.getElementById('chat-msg-search-input');
+  if (searchInp) searchInp.value = '';
+  document.getElementById('chat-search-bar')?.classList.add('hidden');
   chatState.currentChatType = 'channel';
   chatState.currentChannel = channel;
   chatState.activeDmData = null;

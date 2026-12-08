@@ -2,12 +2,12 @@
  * Admin Routes: Approvals (Students & Teachers), Roster, Role Hierarchy, Teacher Protection & Audit Logs
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, corsHeaders } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { sendActivationEmail } from '../utils/email.js';
 import { parseStringList, sanitizeProfileRow } from '../utils/teacherScope.js';
-import { getStorageStats, migratePendingStorageToGitHub, archiveChatAndAuditToGitHub } from '../utils/githubStorage.js';
+import { getStorageStats, migratePendingStorageToGitHub, archiveChatAndAuditToGitHub, streamRawRepoFile, deleteGitHubAsset, runBatchedStatements } from '../utils/githubStorage.js';
 
 export async function handleAdminRoutes(request, env, path, method) {
   const auth = await authenticate(request, env, ['admin']);
@@ -81,7 +81,13 @@ export async function handleAdminRoutes(request, env, path, method) {
       let nextClassName = body.className !== undefined ? String(body.className).trim() : applicant.class_name;
       let nextDivision = body.division !== undefined ? String(body.division).trim().toUpperCase() : applicant.division;
 
-      if (targetRole === 'teacher') {
+      if (targetRole === 'student') {
+        nextClasses = [];
+        nextSubjects = [];
+        nextTeacherType = null;
+      } else if (targetRole === 'admin') {
+        nextTeacherType = null;
+      } else if (targetRole === 'teacher') {
         if (!['subject', 'class'].includes(nextTeacherType)) {
           nextTeacherType = 'subject';
         }
@@ -408,13 +414,44 @@ export async function handleAdminRoutes(request, env, path, method) {
       return errorResponse('Forbidden: Only the Lead Root Admin (@admin) can delete Teachers or Admins.', 403);
     }
 
-    await env.DB.batch([
+    // Collect & clean GitHub Release assets owned by user's notes, messages, or created groups before cascade delete
+    const [userNoteAssets, userMsgAssets, userGrpAssets] = await Promise.all([
+      env.DB.prepare(`SELECT github_asset_id FROM notes WHERE uploader_id = ? AND github_asset_id IS NOT NULL`).bind(target.id).all(),
+      env.DB.prepare(`SELECT github_asset_id FROM messages WHERE sender_id = ? AND github_asset_id IS NOT NULL`).bind(target.id).all(),
+      env.DB.prepare(`SELECT cai.github_asset_id FROM chat_attachment_index cai JOIN chat_groups cg ON cai.channel = ('grp_' || cg.id) WHERE cg.creator_id = ? AND cai.github_asset_id IS NOT NULL`).bind(target.id).all().catch(() => ({ results: [] })),
+    ]);
+    for (const row of [...(userNoteAssets.results || []), ...(userMsgAssets.results || []), ...(userGrpAssets.results || [])]) {
+      await deleteGitHubAsset(env, row.github_asset_id);
+    }
+
+    // Foreign-key-safe cleanup across all tables referencing profiles(id)
+    const cleanupStmts = [
       env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM note_reports WHERE reporter_id = ? OR note_id IN (SELECT id FROM notes WHERE uploader_id = ?)`).bind(target.id, target.id),
+      env.DB.prepare(`DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE uploader_id = ?)`).bind(target.id),
+      env.DB.prepare(`DELETE FROM notes WHERE uploader_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM poll_votes WHERE user_id = ? OR poll_id IN (SELECT id FROM polls WHERE creator_id = ?)`).bind(target.id, target.id),
+      env.DB.prepare(`DELETE FROM polls WHERE creator_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM answers WHERE author_id = ? OR question_id IN (SELECT id FROM questions WHERE author_id = ?)`).bind(target.id, target.id),
+      env.DB.prepare(`DELETE FROM questions WHERE author_id = ?`).bind(target.id),
+      env.DB.prepare(`UPDATE announcements SET author_id = ? WHERE author_id = ?`).bind(auth.user.id, target.id),
+      env.DB.prepare(`UPDATE exams SET created_by = ? WHERE created_by = ?`).bind(auth.user.id, target.id),
+      env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id IN (SELECT id FROM messages WHERE sender_id = ?)`).bind(target.id),
+      env.DB.prepare(`DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE sender_id = ?)`).bind(target.id),
+      env.DB.prepare(`DELETE FROM messages WHERE sender_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM direct_chats WHERE user1_id = ? OR user2_id = ? OR requested_by = ?`).bind(target.id, target.id, target.id),
+      env.DB.prepare(`DELETE FROM group_members WHERE user_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM chat_groups WHERE creator_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM quiz_attempts WHERE student_id = ? OR quiz_id IN (SELECT id FROM quizzes WHERE teacher_id = ?)`).bind(target.id, target.id),
+      env.DB.prepare(`DELETE FROM quizzes WHERE teacher_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM lessons WHERE teacher_id = ?`).bind(target.id),
+      env.DB.prepare(`DELETE FROM homework WHERE teacher_id = ?`).bind(target.id),
       env.DB.prepare(`DELETE FROM profiles WHERE id = ?`).bind(target.id),
       env.DB.prepare(
         `INSERT INTO audit_logs (id, action, actor_id, details) VALUES (?, 'DELETE_USER', ?, ?)`
       ).bind(generateId('log', 8), auth.user.id, `Deleted user @${target.username} (${target.role})`),
-    ]);
+    ];
+    await runBatchedStatements(env, cleanupStmts, 20);
 
     return successResponse({ id: target.id }, `User @${target.username} removed`);
   }
@@ -448,7 +485,7 @@ export async function handleAdminRoutes(request, env, path, method) {
     });
   }
 
-  // GET /api/admin/audit-logs - Recent administrative & faculty actions
+  // GET /api/admin/audit-logs - Recent administrative & faculty actions + encrypted archive index
   if (path === '/api/admin/audit-logs' && method === 'GET') {
     const { results } = await env.DB.prepare(
       `SELECT l.id, l.action, l.actor_id, l.details,
@@ -459,7 +496,42 @@ export async function handleAdminRoutes(request, env, path, method) {
        ORDER BY l.created_at DESC, l.rowid DESC
        LIMIT 80`
     ).all();
-    return successResponse({ logs: results || [] });
+    let archives = [];
+    try {
+      const { results: archRows } = await env.DB.prepare(
+        `SELECT id, archive_date as archiveDate, repo_path as repoPath, raw_url as rawUrl,
+                enc_key as encKey, enc_iv as encIv, log_count as logCount,
+                strftime('%Y-%m-%dT%H:%M:%SZ', created_at) as createdAt
+         FROM audit_archives
+         ORDER BY created_at DESC, rowid DESC
+         LIMIT 25`
+      ).all();
+      archives = archRows || [];
+    } catch { archives = []; }
+    return successResponse({ logs: results || [], archives });
+  }
+
+  // GET /api/admin/audit-archives/:id/raw - Stream encrypted .enc.txt audit archive (Admin-only)
+  if (path.startsWith('/api/admin/audit-archives/') && path.endsWith('/raw') && method === 'GET') {
+    const archiveId = path.split('/')[4];
+    const archive = await env.DB.prepare(`SELECT * FROM audit_archives WHERE id = ?`).bind(archiveId).first();
+    if (!archive) return errorResponse('Audit archive not found', 404);
+    try {
+      const ghRes = await streamRawRepoFile(env, archive.raw_url, archive.repo_path);
+      if (!ghRes.ok) {
+        return errorResponse(`Failed to fetch audit archive (${ghRes.status})`, 502);
+      }
+      const txt = await ghRes.text();
+      return new Response(txt, {
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
+          ...corsHeaders(),
+        },
+      });
+    } catch (err) {
+      return errorResponse(`Audit archive stream error: ${err.message}`, 500);
+    }
   }
 
   // GET /api/admin/settings
@@ -475,14 +547,16 @@ export async function handleAdminRoutes(request, env, path, method) {
     try {
       const body = await request.json();
       const { key, value } = body;
-      if (!key || !value) return errorResponse('key and value are required');
+      const cleanKey = String(key || '').trim();
+      const cleanVal = String(value || '').trim();
+      if (!cleanKey || !cleanVal) return errorResponse('key and value are required');
 
       await env.DB.prepare(
         `INSERT INTO school_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
-      ).bind(key.trim(), value.trim()).run();
+      ).bind(cleanKey, cleanVal).run();
 
-      return successResponse({ key, value }, `Setting '${key}' updated to '${value}'`);
+      return successResponse({ key: cleanKey, value: cleanVal }, `Setting '${cleanKey}' updated to '${cleanVal}'`);
     } catch (err) {
       return errorResponse(`Settings error: ${err.message}`, 500);
     }

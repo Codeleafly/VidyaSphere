@@ -8,6 +8,8 @@ import { fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
 import { escapeHtml, safeUrl, formatDate, formatFileSize, initIcons, showToast, bindModalBackdropAndEsc } from '/js/ui.js';
 
 let lessonsCache = [];
+let teacherNotesCache = [];
+let editingNoteOrigType = null;
 let onRefreshOverview = () => {};
 let teacherUser = null;
 
@@ -32,10 +34,42 @@ function closeLessonModal() {
   modal.classList.remove('flex');
 }
 
+function setTeacherNoteMode(isDrive) {
+  const driveCard = document.getElementById('tn-card-drive');
+  const fileCard = document.getElementById('tn-card-file');
+  document.getElementById('tn-drive-wrap')?.classList.toggle('hidden', !isDrive);
+  document.getElementById('tn-file-wrap')?.classList.toggle('hidden', isDrive);
+  if (driveCard) driveCard.className = `cursor-pointer ${isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
+  if (fileCard) fileCard.className = `cursor-pointer ${!isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
+  const r = document.querySelector(`input[name="tn-mode"][value="${isDrive ? 'drive_link' : 'file'}"]`);
+  if (r) r.checked = true;
+}
+
+function openTeacherNoteModal(note = null) {
+  const modal = document.getElementById('t-note-modal');
+  editingNoteOrigType = note ? (note.note_type || 'drive_link') : null;
+  document.getElementById('tn-edit-id').value = note?.id || '';
+  document.getElementById('tn-title').value = note?.title || '';
+  if (note?.class_name) document.getElementById('tn-class').value = note.class_name;
+  if (note?.subject) document.getElementById('tn-subject').value = note.subject;
+  document.getElementById('tn-chapter').value = note?.chapter || '';
+  document.getElementById('tn-desc').value = note?.description || '';
+  document.getElementById('tn-drive').value = note?.drive_url || '';
+  const fileEl = document.getElementById('tn-file');
+  if (fileEl) fileEl.value = '';
+  setTeacherNoteMode(!note || note.note_type === 'drive_link');
+  document.getElementById('t-note-modal-title').textContent = note ? 'Edit Verified Note' : 'Upload Verified Note';
+  document.getElementById('tn-submit-btn').textContent = note ? 'Save Changes' : 'Publish Verified Note';
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
 function closeNoteModal() {
   const modal = document.getElementById('t-note-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  editingNoteOrigType = null;
+  document.getElementById('tn-edit-id').value = '';
 }
 
 export async function loadTeacherLessons(user) {
@@ -112,6 +146,7 @@ export async function loadTeacherNotes(user) {
   try {
     const res = await apiRequest(`/notes?uploaderId=${encodeURIComponent(user.id)}`);
     const notes = res.notes || [];
+    teacherNotesCache = notes;
     if (notes.length === 0) {
       listEl.innerHTML = `<div class="col-span-full m3-card p-6 text-center text-xs text-slate-400">No verified notes uploaded yet.</div>`;
       return;
@@ -135,11 +170,21 @@ export async function loadTeacherNotes(user) {
             ${isDrive && driveHref
               ? `<a href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-700 hover:underline">Open Drive</a>`
               : `<button type="button" class="download-tnote-btn font-bold text-[var(--md-primary)] hover:underline" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Download File</button>`}
-            <button class="del-tnote-btn px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" data-id="${escapeHtml(n.id)}">Delete</button>
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="edit-tnote-btn px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 font-bold" data-id="${escapeHtml(n.id)}">Edit</button>
+              <button type="button" class="del-tnote-btn px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" data-id="${escapeHtml(n.id)}">Delete</button>
+            </div>
           </div>
         </article>
       `;
     }).join('');
+
+    listEl.querySelectorAll('.edit-tnote-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const note = teacherNotesCache.find(item => item.id === btn.dataset.id);
+        if (note) openTeacherNoteModal(note);
+      });
+    });
 
     listEl.querySelectorAll('.download-tnote-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -161,8 +206,16 @@ export async function loadTeacherNotes(user) {
             });
             if (!res.ok) throw new Error(`Download failed (${res.status})`);
             const blob = await res.blob();
+            const cd = res.headers.get('Content-Disposition') || '';
+            const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+            const asciiMatch = cd.match(/filename="([^"]+)"/i);
             const ext = (blob.type || '').includes('image') ? (blob.type.includes('png') ? 'png' : 'jpg') : 'pdf';
-            const cleanName = `${(btn.dataset.title || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
+            let cleanName = `${(btn.dataset.title || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
+            if (utf8Match && utf8Match[1]) {
+              try { cleanName = decodeURIComponent(utf8Match[1]); } catch { /* fallback */ }
+            } else if (asciiMatch && asciiMatch[1]) {
+              cleanName = asciiMatch[1];
+            }
             triggerBlobDownload(blob, cleanName);
           }
           showToast('Note downloaded!', 'success');
@@ -203,23 +256,12 @@ export function initLessonsModule(user, refreshFn) {
   document.getElementById('close-lesson-modal')?.addEventListener('click', closeLessonModal);
   bindModalBackdropAndEsc(lessonModal, closeLessonModal);
 
-  document.getElementById('open-teacher-note-modal-btn')?.addEventListener('click', () => {
-    noteModal.classList.remove('hidden');
-    noteModal.classList.add('flex');
-  });
+  document.getElementById('open-teacher-note-modal-btn')?.addEventListener('click', () => openTeacherNoteModal());
   document.getElementById('close-t-note-modal')?.addEventListener('click', closeNoteModal);
   bindModalBackdropAndEsc(noteModal, closeNoteModal);
 
-  const driveCard = document.getElementById('tn-card-drive');
-  const fileCard = document.getElementById('tn-card-file');
   document.querySelectorAll('input[name="tn-mode"]').forEach(r => {
-    r.addEventListener('change', (e) => {
-      const isDrive = e.target.value === 'drive_link';
-      document.getElementById('tn-drive-wrap').classList.toggle('hidden', !isDrive);
-      document.getElementById('tn-file-wrap').classList.toggle('hidden', isDrive);
-      if (driveCard) driveCard.className = `cursor-pointer ${isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
-      if (fileCard) fileCard.className = `cursor-pointer ${!isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
-    });
+    r.addEventListener('change', (e) => setTeacherNoteMode(e.target.value === 'drive_link'));
   });
 
   document.getElementById('lesson-form')?.addEventListener('submit', async (e) => {
@@ -252,29 +294,45 @@ export function initLessonsModule(user, refreshFn) {
 
   document.getElementById('t-note-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const editId = document.getElementById('tn-edit-id').value.trim();
     const mode = document.querySelector('input[name="tn-mode"]:checked')?.value || 'drive_link';
+    const title = document.getElementById('tn-title').value.trim();
+    const className = document.getElementById('tn-class').value;
+    const subject = document.getElementById('tn-subject').value;
     const chapter = document.getElementById('tn-chapter')?.value.trim() || '';
     const description = document.getElementById('tn-desc')?.value.trim() || '';
+    const endpoint = editId ? `/notes/${encodeURIComponent(editId)}` : '/notes/upload';
+    const method = editId ? 'PUT' : 'POST';
+
     try {
       if (mode === 'file') {
         const file = document.getElementById('tn-file').files[0];
-        if (!file) { showToast('Select a file first', 'warning'); return; }
-        const fd = new FormData();
-        fd.append('title', document.getElementById('tn-title').value.trim());
-        fd.append('className', document.getElementById('tn-class').value);
-        fd.append('subject', document.getElementById('tn-subject').value);
-        fd.append('chapter', chapter);
-        fd.append('description', description);
-        fd.append('noteType', 'file');
-        fd.append('file', file);
-        await apiRequest('/notes/upload', { method: 'POST', body: fd });
+        const needsFile = !editId || editingNoteOrigType === 'drive_link';
+        if (needsFile && !file) { showToast('Select a file first', 'warning'); return; }
+        if (file && file.size > 25 * 1024 * 1024) { showToast('File exceeds 25MB limit', 'warning'); return; }
+        if (file) {
+          const fd = new FormData();
+          fd.append('title', title);
+          fd.append('className', className);
+          fd.append('subject', subject);
+          fd.append('chapter', chapter);
+          fd.append('description', description);
+          fd.append('noteType', 'file');
+          fd.append('file', file);
+          await apiRequest(endpoint, { method, body: fd });
+        } else {
+          await apiRequest(endpoint, {
+            method,
+            body: { title, className, subject, chapter, description, noteType: 'file' }
+          });
+        }
       } else {
-        await apiRequest('/notes/upload', {
-          method: 'POST',
+        await apiRequest(endpoint, {
+          method,
           body: {
-            title: document.getElementById('tn-title').value.trim(),
-            className: document.getElementById('tn-class').value,
-            subject: document.getElementById('tn-subject').value,
+            title,
+            className,
+            subject,
             chapter,
             description,
             noteType: 'drive_link',
@@ -282,7 +340,7 @@ export function initLessonsModule(user, refreshFn) {
           }
         });
       }
-      showToast('Verified Note published!', 'success');
+      showToast(editId ? 'Verified Note updated!' : 'Verified Note published!', 'success');
       e.target.reset();
       closeNoteModal();
       loadTeacherNotes(teacherUser);

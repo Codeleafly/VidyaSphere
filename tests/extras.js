@@ -105,8 +105,8 @@ export async function runExtrasVerificationTests({ worker, mockEnv, adminToken, 
     rAudit.status === 200 && Array.isArray(dAudit.logs) && dAudit.logs.length > 0
   );
 
-  // Clean up test teacher account via approve/delete so pending queue doesn't linger
-  await req(worker, mockEnv, `/api/admin/students/${dRegExtra.user.id}`, 'DELETE', adminToken);
+  // Clean up test teacher account so pending queue doesn't linger
+  await req(worker, mockEnv, `/api/admin/users/${dRegExtra.user.id}`, 'DELETE', adminToken);
 
   // 66. Self-Service Password Change & Profile Update
   const rBadPw = await req(worker, mockEnv, '/api/auth/change-password', 'PUT', secAdminToken, {

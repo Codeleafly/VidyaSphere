@@ -1,7 +1,7 @@
 # AGENTS.md — Operational Rules & Constraints for AI Agents
 
 > **Project:** VidyaSphere (Supreme Knowledge Edge Ecosystem)  
-> **Target Platform:** Cloudflare Workers, Cloudflare D1 (SQLite), Cloudflare R2 / Compressed BLOBs, Cloudflare Static Assets  
+> **Target Platform:** Cloudflare Workers, Cloudflare D1 (SQLite), VidyaSphere Cloud (7-Day Rolling Releases & Encrypted Repo Archives), Cloudflare Static Assets  
 > **Execution Environment:** Termux on Android (aarch64 Mobile Device)  
 > **Primary Rule:** Strict Data Conservation & Zero-Bloat Architecture  
 
@@ -85,10 +85,11 @@ All commands must be executed from the project root (`/data/data/com.termux/file
 * Bearer tokens are validated against the database in `worker/auth/middleware.js`.
 * Admin immunity is enforced: Secondary admins cannot suspend or demote the Lead Root Admin (`@admin`).
 
-### 3. In-Database BLOB Chunking for Notes
-* Study notes are stored in `notes` and binary chunks in `note_files`.
-* Files are compressed via `CompressionStream('gzip')` before saving chunks to reduce storage by 40-60%.
-* Permanent Google Drive links are supported as zero-storage alternatives for large syllabus files.
+### 3. Two-Stage Zero-Bloat Storage & Encrypted Archiving
+* **Notes:** Unencrypted gzipped `.gz` files (up to 25MB, **no expiry** — full academic year) staged briefly in 60KB `note_files` chunks (`d1_pending`) and migrated via `*/15 * * * *` Cron to 7-day rolling Releases (`notes-<year>-w<start>`). Daily limits: 10/day student, 20/day teacher, unlimited admin; standard-scoped visibility (students see own standard, teachers see assigned classes, admin sees all). Permanent Google Drive links are supported as zero-storage alternatives.
+* **Chat:** Permanent chat history (no 7-day delete). Up to 25MB attachments are encrypted in-browser (`AES-256-GCM` + `gzip`), staged in 60KB `message_attachment_chunks` (`d1_pending`), and migrated to 7-day rolling Releases (`chat_<id>.enc`). Unpinned chat messages & audit logs are archived after 20-min staging as encrypted `.enc.txt` files in the storage repo (`chat_archives`, `audit_archives`), while `chat_attachment_index` preserves archived attachment access.
+* **Cron & Idle Reset:** `*/15 * * * *` runs session/notice cleanup, batch migration, encrypted chat/audit archiving, and 15-minute idle WebSocket state reset.
+* **UI Branding Rule:** Public, student, and teacher UI must say **VidyaSphere Cloud** and never expose internal terms like `AES`, `GitHub`, `Decrypting`, or `Encrypting`.
 
 ---
 

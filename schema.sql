@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS rate_limits (
     reset_at INTEGER NOT NULL
 );
 
--- PHASE 4 & 6: Realtime School & Class Chat Messages (Ephemeral 7-Day Auto-Purge)
+-- PHASE 4, 6 & 7: Realtime School & Class Chat Messages (Permanent History; Archived to .enc.txt)
 CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY,
     sender_id TEXT NOT NULL,
@@ -340,11 +340,6 @@ CREATE TABLE IF NOT EXISTS lessons (
     FOREIGN KEY (teacher_id) REFERENCES profiles(id) ON DELETE CASCADE
 );
 
--- PHASE 7: Indexes for Zero-Bloat D1 -> GitHub Releases Batch Migration
-CREATE INDEX IF NOT EXISTS idx_notes_storage_pending ON notes(storage_state, is_encrypted, note_type);
-CREATE INDEX IF NOT EXISTS idx_messages_storage_pending ON messages(storage_state, is_encrypted, has_attachment);
-CREATE INDEX IF NOT EXISTS idx_chat_archives_channel ON chat_archives(channel, last_msg_at DESC);
-
 -- PHASE 6: 5-Minute Auto-Graded MCQ Quizzes
 CREATE TABLE IF NOT EXISTS quizzes (
     id TEXT PRIMARY KEY,
@@ -358,11 +353,6 @@ CREATE TABLE IF NOT EXISTS quizzes (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (teacher_id) REFERENCES profiles(id) ON DELETE CASCADE
 );
-
--- PHASE 7: Indexes for Zero-Bloat D1 -> GitHub Releases Batch Migration
-CREATE INDEX IF NOT EXISTS idx_notes_storage_pending ON notes(storage_state, is_encrypted, note_type);
-CREATE INDEX IF NOT EXISTS idx_messages_storage_pending ON messages(storage_state, is_encrypted, has_attachment);
-CREATE INDEX IF NOT EXISTS idx_chat_archives_channel ON chat_archives(channel, last_msg_at DESC);
 
 -- PHASE 6: Student Quiz Attempts (Single-Attempt Auto-Score Ledger)
 CREATE TABLE IF NOT EXISTS quiz_attempts (

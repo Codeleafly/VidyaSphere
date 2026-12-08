@@ -8,10 +8,12 @@ import { escapeHtml, safeUrl, formatDate, initIcons, showToast, bindModalBackdro
 let teacherUser = null;
 let onRefreshOverview = () => {};
 let homeworkCache = [];
+let nextQuestionUid = 0;
 
 function addQuestionBlock(defaults = null) {
   const container = document.getElementById('quiz-questions-builder');
   const idx = container.querySelectorAll('.qz-q-card').length;
+  const uid = ++nextQuestionUid;
   const block = document.createElement('div');
   block.className = 'qz-q-card p-3.5 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)] space-y-2';
   const opts = defaults?.options || ['', '', '', ''];
@@ -26,7 +28,7 @@ function addQuestionBlock(defaults = null) {
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
       ${[0, 1, 2, 3].map(o => `
         <label class="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-[var(--md-outline)]">
-          <input type="radio" name="qz-correct-${idx}" value="${o}" ${correctIdx === o ? 'checked' : ''} class="qz-correct-radio">
+          <input type="radio" name="qz-correct-${uid}" value="${o}" ${correctIdx === o ? 'checked' : ''} class="qz-correct-radio">
           <input type="text" class="qz-opt-input flex-1 text-xs outline-none" placeholder="Option ${o + 1}${o >= 2 ? ' (Optional)' : ''}" value="${escapeHtml(opts[o] || '')}" ${o < 2 ? 'required' : ''}>
         </label>
       `).join('')}
@@ -85,12 +87,14 @@ function closeQuizModal() {
   const modal = document.getElementById('quiz-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  document.getElementById('qz-id').value = '';
 }
 
 function closeHwModal() {
   const modal = document.getElementById('hw-modal');
   modal.classList.add('hidden');
   modal.classList.remove('flex');
+  document.getElementById('hw-id').value = '';
 }
 
 function closeResultsModal() {
@@ -277,6 +281,7 @@ export function initQuizzesAndHomework(user, refreshFn) {
     e.preventDefault();
     const quizId = document.getElementById('qz-id').value.trim();
     const cards = Array.from(document.querySelectorAll('.qz-q-card'));
+    let emptySelectedOpt = false;
     const questions = cards.map(card => {
       const qText = card.querySelector('.qz-q-text').value.trim();
       const optInputs = Array.from(card.querySelectorAll('.qz-opt-input'));
@@ -285,6 +290,7 @@ export function initQuizzesAndHomework(user, refreshFn) {
       let correctIndex = 0;
       optInputs.forEach((inp, idx) => {
         const val = inp.value.trim();
+        if (radios[idx]?.checked && !val) emptySelectedOpt = true;
         if (val) {
           if (radios[idx]?.checked) correctIndex = options.length;
           options.push(val);
@@ -297,6 +303,10 @@ export function initQuizzesAndHomework(user, refreshFn) {
         explanation: card.querySelector('.qz-q-exp').value.trim(),
       };
     });
+    if (emptySelectedOpt) {
+      showToast('The selected correct option cannot be empty.', 'warning');
+      return;
+    }
 
     const payload = {
       title: document.getElementById('qz-title').value.trim(),

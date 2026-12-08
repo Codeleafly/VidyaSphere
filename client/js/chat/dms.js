@@ -100,6 +100,10 @@ export async function loadDmsList(openDmId = null) {
 export function selectDmConversation(data) {
   closeChannelsDrawer();
   clearReplyTarget();
+  chatState.searchQuery = '';
+  const searchInp = document.getElementById('chat-msg-search-input');
+  if (searchInp) searchInp.value = '';
+  document.getElementById('chat-search-bar')?.classList.add('hidden');
   const {
     groupInfoBtn, channelNameEl, chatSubtitleEl, currentChatIcon,
     dmPermissionBanner, dmPermissionText, dmPermissionActions,

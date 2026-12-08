@@ -59,7 +59,11 @@ export async function handleHomeworkRoutes(request, env, path, method) {
       const body = await request.json();
       const { title, description, className, subject, dueDate = '', resourceUrl = '' } = body;
 
-      if (!title || !description || !className || !subject) {
+      const cleanTitle = String(title || '').trim();
+      const cleanDesc = String(description || '').trim();
+      const cleanClass = String(className || '').trim();
+      const cleanSubject = String(subject || '').trim();
+      if (!cleanTitle || !cleanDesc || !cleanClass || !cleanSubject) {
         return errorResponse('Title, description, className, and subject are required', 400);
       }
 
@@ -75,10 +79,10 @@ export async function handleHomeworkRoutes(request, env, path, method) {
       ).bind(
         id,
         auth.user.id,
-        title.trim(),
-        description.trim(),
-        className.trim(),
-        subject.trim(),
+        cleanTitle,
+        cleanDesc,
+        cleanClass,
+        cleanSubject,
         String(dueDate || '').trim() || null,
         urlCheck ? urlCheck.url : null
       ).run();
@@ -95,6 +99,7 @@ export async function handleHomeworkRoutes(request, env, path, method) {
     if (auth.error) return auth.error;
 
     const id = path.replace('/api/homework/', '').trim();
+    if (!id || id.includes('/')) return errorResponse('Invalid homework ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM homework WHERE id = ?`).bind(id).first();
     if (!existing) return errorResponse('Homework item not found', 404);
 
@@ -104,16 +109,23 @@ export async function handleHomeworkRoutes(request, env, path, method) {
 
     try {
       const body = await request.json();
+      const cleanTitle = String(body.title ?? existing.title).trim();
+      const cleanDesc = String(body.description ?? existing.description).trim();
+      const cleanClass = String(body.className ?? existing.class_name).trim();
+      const cleanSubject = String(body.subject ?? existing.subject).trim();
+      if (!cleanTitle || !cleanDesc || !cleanClass || !cleanSubject) {
+        return errorResponse('Title, description, className, and subject are required', 400);
+      }
       const urlCheck = validateHttpUrl(body.resourceUrl !== undefined ? body.resourceUrl : (existing.resource_url || ''));
       if (urlCheck && urlCheck.error) return errorResponse(`Invalid Resource URL: ${urlCheck.error}`, 400);
 
       await env.DB.prepare(
         `UPDATE homework SET title = ?, description = ?, class_name = ?, subject = ?, due_date = ?, resource_url = ? WHERE id = ?`
       ).bind(
-        String(body.title ?? existing.title).trim(),
-        String(body.description ?? existing.description).trim(),
-        String(body.className ?? existing.class_name).trim(),
-        String(body.subject ?? existing.subject).trim(),
+        cleanTitle,
+        cleanDesc,
+        cleanClass,
+        cleanSubject,
         String(body.dueDate !== undefined ? body.dueDate : (existing.due_date || '')).trim() || null,
         urlCheck ? urlCheck.url : null,
         id
@@ -131,6 +143,7 @@ export async function handleHomeworkRoutes(request, env, path, method) {
     if (auth.error) return auth.error;
 
     const id = path.replace('/api/homework/', '').trim();
+    if (!id || id.includes('/')) return errorResponse('Invalid homework ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM homework WHERE id = ?`).bind(id).first();
     if (!existing) return errorResponse('Homework item not found', 404);
 

@@ -3,7 +3,8 @@
  */
 
 import { apiRequest } from '/js/api.js';
-import { logout, setCurrentUser } from '/js/auth.js';
+import { getToken, logout, setCurrentUser } from '/js/auth.js';
+import { fetchAndDecryptRepoArchive } from '/js/crypto.js';
 import { openAccountModal } from '/js/layout.js';
 import {
   CLASS_LIST, escapeHtml, formatDateTime, initIcons, initM3Theme,
@@ -121,29 +122,88 @@ async function loadSettings() {
   loadStorageStatus();
 }
 
+function renderAuditRowsHtml(logs) {
+  return logs.map(l => `
+    <div class="m3-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <div class="space-y-1 min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]">${escapeHtml(l.action)}</span>
+          <span class="font-bold">${escapeHtml(l.actor_name || 'System')}</span>
+          ${l.actor_role ? renderRoleBadgeHtml(l.actor_role, null, l.actor_is_root_admin === 1) : ''}
+        </div>
+        <p class="text-[var(--md-on-surface-variant)] break-words">${escapeHtml(l.details || '')}</p>
+      </div>
+      <span class="text-[11px] text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDateTime(l.created_at))}</span>
+    </div>
+  `).join('');
+}
+
 async function loadAuditLogs() {
   const container = document.getElementById('admin-audit-container');
   if (!container) return;
   try {
     const res = await apiRequest('/admin/audit-logs');
     const logs = res.logs || [];
-    if (logs.length === 0) {
+    const archives = (res.archives || []).slice();
+
+    if (logs.length === 0 && archives.length === 0) {
       container.innerHTML = `<div class="m3-card p-8 text-center text-slate-400 text-xs">No audit logs recorded yet.</div>`;
       return;
     }
-    container.innerHTML = logs.map(l => `
-      <div class="m3-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-        <div class="space-y-1 min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]">${escapeHtml(l.action)}</span>
-            <span class="font-bold">${escapeHtml(l.actor_name || 'System')}</span>
-            ${l.actor_role ? renderRoleBadgeHtml(l.actor_role, null, l.actor_is_root_admin === 1) : ''}
+
+    const parts = [];
+    if (logs.length > 0) {
+      parts.push(renderAuditRowsHtml(logs));
+    }
+    if (archives.length > 0) {
+      const totalArch = archives.reduce((s, a) => s + (a.logCount || 0), 0);
+      parts.push(`
+        <div id="audit-archive-wrap" class="space-y-2.5">
+          <div class="flex justify-center pt-1">
+            <button type="button" id="load-audit-archive-btn" class="m3-btn-tonal px-4 py-2 text-xs inline-flex items-center gap-1.5">
+              <i data-lucide="history" class="w-3.5 h-3.5"></i> Load VidyaSphere Cloud Audit History (${totalArch} logs)
+            </button>
           </div>
-          <p class="text-[var(--md-on-surface-variant)] break-words">${escapeHtml(l.details || '')}</p>
+          <div id="audit-archive-rows" class="space-y-2.5"></div>
         </div>
-        <span class="text-[11px] text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDateTime(l.created_at))}</span>
-      </div>
-    `).join('');
+      `);
+    }
+    container.innerHTML = parts.join('');
+    initIcons();
+
+    const archBtn = document.getElementById('load-audit-archive-btn');
+    const archRows = document.getElementById('audit-archive-rows');
+    if (archBtn && archRows) {
+      archBtn.addEventListener('click', async () => {
+        const next = archives.shift();
+        if (!next) { archBtn.remove(); return; }
+        archBtn.disabled = true;
+        archBtn.textContent = 'Loading archived logs...';
+        try {
+          const data = await fetchAndDecryptRepoArchive(
+            next,
+            getToken(),
+            `/api/admin/audit-archives/${encodeURIComponent(next.id)}/raw`
+          );
+          const list = (data?.logs || []).slice().reverse();
+          if (list.length > 0) {
+            archRows.insertAdjacentHTML('beforeend', renderAuditRowsHtml(list));
+          }
+          if (archives.length === 0) {
+            archBtn.remove();
+          } else {
+            const rem = archives.reduce((s, a) => s + (a.logCount || 0), 0);
+            archBtn.disabled = false;
+            archBtn.innerHTML = `<i data-lucide="history" class="w-3.5 h-3.5"></i> Load Older Audit History (${rem} logs)`;
+            initIcons();
+          }
+        } catch (err) {
+          showToast(err.message || 'Failed to load archived audit logs', 'error');
+          archBtn.disabled = false;
+          archBtn.textContent = 'Retry Loading Archived Logs';
+        }
+      });
+    }
   } catch (err) {
     container.innerHTML = `<div class="m3-card p-6 text-rose-600 text-xs">${escapeHtml(err.message)}</div>`;
   }

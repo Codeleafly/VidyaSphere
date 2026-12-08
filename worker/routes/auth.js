@@ -47,7 +47,8 @@ export async function handleAuthRoutes(request, env, path, method) {
         return errorResponse('Admin accounts cannot be self-registered.', 403);
       }
 
-      if (!fullName || !username || !password) {
+      if (typeof fullName !== 'string' || typeof username !== 'string' || typeof password !== 'string' ||
+          !fullName.trim() || !username.trim() || !password) {
         return errorResponse('Missing required fields: fullName, username, password', 400);
       }
 
@@ -106,7 +107,7 @@ export async function handleAuthRoutes(request, env, path, method) {
         return errorResponse('Username is already taken. Please choose another username.', 409);
       }
 
-      const cleanEmail = email ? email.trim().toLowerCase() : null;
+      const cleanEmail = email && typeof email === 'string' ? email.trim().toLowerCase() : null;
       const { hash: passwordHash, salt } = await hashPassword(password);
       const userId = generateId(requestedRole === 'teacher' ? 'tch' : 'usr', 8);
 
@@ -182,7 +183,7 @@ export async function handleAuthRoutes(request, env, path, method) {
       const body = await request.json();
       const { username, password } = body;
 
-      if (!username || !password) {
+      if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
         return errorResponse('Username and password are required', 400);
       }
 

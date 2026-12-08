@@ -42,8 +42,8 @@ export async function handleDmRoutes(request, env, path, method) {
       SELECT dc.id, dc.user1_id, dc.user2_id, dc.status, dc.requested_by, dc.created_at, dc.updated_at,
              p1.id as u1_id, p1.username as u1_username, p1.full_name as u1_name, p1.class_name as u1_class, p1.division as u1_division, p1.roll_number as u1_roll, p1.role as u1_role, p1.teacher_type as u1_teacher_type, p1.is_root_admin as u1_root,
              p2.id as u2_id, p2.username as u2_username, p2.full_name as u2_name, p2.class_name as u2_class, p2.division as u2_division, p2.roll_number as u2_roll, p2.role as u2_role, p2.teacher_type as u2_teacher_type, p2.is_root_admin as u2_root,
-             (SELECT content FROM messages WHERE channel = ('dm_' || dc.id) ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message,
-             (SELECT created_at FROM messages WHERE channel = ('dm_' || dc.id) ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message_time
+             (SELECT content FROM messages WHERE channel IN (dc.id, 'dm_' || dc.id) ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message,
+             (SELECT created_at FROM messages WHERE channel IN (dc.id, 'dm_' || dc.id) ORDER BY created_at DESC, rowid DESC LIMIT 1) as last_message_time
       FROM direct_chats dc
       JOIN profiles p1 ON dc.user1_id = p1.id
       JOIN profiles p2 ON dc.user2_id = p2.id
