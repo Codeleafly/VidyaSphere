@@ -460,6 +460,16 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
   const remainingD1Msgs = db.prepare(`SELECT COUNT(*) as c FROM messages WHERE id = ?`).get(encChatId).c;
   const remainingD1Audit = db.prepare(`SELECT COUNT(*) as c FROM audit_logs`).get().c;
 
+  // Verify archived chat attachment is STILL downloadable & decryptable after message moved to chat_archives!
+  const rArchAttAccess = await worker.fetch(new Request(`http://localhost/api/chat/attachments/${encChatId}/access`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const dArchAttAccess = await rArchAttAccess.json();
+  const rArchAttFile = await worker.fetch(new Request(`http://localhost/api/chat/attachments/${encChatId}`, {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), ghEnv);
+  const archAttDecrypted = await clientDecryptSample(await rArchAttFile.arrayBuffer(), dArchAttAccess.encKey, dArchAttAccess.encIv);
+
   assertCheck(
     'Phase 7 - Chat & Audit Archived as Encrypted .enc.txt in GitHub Repo & Purged from D1',
     Boolean(chatTxtFile) &&
@@ -471,6 +481,9 @@ export async function runPhase7StorageTests({ worker, mockEnv, db, adminToken, s
     rRawArch.status === 200 &&
     Array.isArray(decryptedArchJson.messages) &&
     decryptedArchJson.messages.some(m => m.id === encChatId) &&
+    rArchAttAccess.status === 200 &&
+    rArchAttFile.status === 200 &&
+    archAttDecrypted === chatPlaintext &&
     remainingD1Msgs === 0 &&
     remainingD1Audit === 0
   );

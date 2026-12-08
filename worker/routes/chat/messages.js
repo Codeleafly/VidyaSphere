@@ -94,6 +94,22 @@ async function verifyChannelReadAccess(env, channel, user) {
   return { matchChannels: [channel] };
 }
 
+async function findChatAttachmentMessage(env, msgId) {
+  const live = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
+  if (live) return live;
+  try {
+    const archived = await env.DB.prepare(
+      `SELECT message_id as id, channel, file_name as attachment_name, file_type as attachment_type,
+              file_size as attachment_size, is_encrypted, enc_key, enc_iv, storage_state,
+              github_asset_id, release_asset_url, 1 as has_attachment
+       FROM chat_attachment_index WHERE message_id = ?`
+    ).bind(msgId).first();
+    return archived || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleMessageRoutes(request, env, path, method) {
   // GET /api/chat/messages
   if (path === '/api/chat/messages' && method === 'GET') {
@@ -719,7 +735,7 @@ export async function handleMessageRoutes(request, env, path, method) {
     if (auth.error) return auth.error;
 
     const msgId = path.split('/')[4];
-    const msg = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
+    const msg = await findChatAttachmentMessage(env, msgId);
     if (!msg || msg.has_attachment !== 1) return errorResponse('Attachment message not found or expired', 404);
 
     if (msg.channel.startsWith('dm_') || msg.channel.startsWith('grp_')) {
@@ -746,7 +762,7 @@ export async function handleMessageRoutes(request, env, path, method) {
     if (auth.error) return auth.error;
 
     const msgId = path.split('/')[4];
-    const msg = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
+    const msg = await findChatAttachmentMessage(env, msgId);
     if (!msg) return errorResponse('Attachment message not found or expired', 404);
 
     if (msg.channel.startsWith('dm_') || msg.channel.startsWith('grp_')) {

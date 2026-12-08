@@ -629,7 +629,7 @@ export async function archiveChatAndAuditToGitHub(env, options = {}) {
   const { results: msgs } = await env.DB.prepare(`
     SELECT m.id, m.sender_id, m.channel, m.content, m.is_edited, m.reply_to_id, m.reply_preview, m.reactions_json,
            m.has_attachment, m.attachment_name, m.attachment_type, m.attachment_size,
-           m.is_encrypted, m.storage_state, m.release_asset_url, m.github_asset_id,
+           m.is_encrypted, m.enc_key, m.enc_iv, m.storage_state, m.release_asset_url, m.github_asset_id,
            strftime('%Y-%m-%dT%H:%M:%SZ', m.created_at) as created_at,
            strftime('%Y-%m-%dT%H:%M:%SZ', m.updated_at) as updated_at,
            p.username as sender_username, p.full_name as sender_name, p.role as sender_role,
@@ -673,6 +673,30 @@ export async function archiveChatAndAuditToGitHub(env, options = {}) {
       const lastMsgAt = formatted[formatted.length - 1].created_at;
 
       const deleteStmts = [];
+      const attachIndexStmts = [];
+      for (const m of channelRows) {
+        if (m.has_attachment === 1) {
+          attachIndexStmts.push(
+            env.DB.prepare(
+              `INSERT OR REPLACE INTO chat_attachment_index
+               (message_id, channel, file_name, file_type, file_size, is_encrypted, enc_key, enc_iv, storage_state, github_asset_id, release_asset_url)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).bind(
+              m.id,
+              m.channel,
+              m.attachment_name || 'attachment',
+              m.attachment_type || 'application/octet-stream',
+              m.attachment_size || 0,
+              m.is_encrypted || 0,
+              m.enc_key || null,
+              m.enc_iv || null,
+              m.storage_state || 'github_release',
+              m.github_asset_id || null,
+              m.release_asset_url || null
+            )
+          );
+        }
+      }
       const ids = channelRows.map(r => r.id);
       for (let i = 0; i < ids.length; i += 40) {
         const chunkIds = ids.slice(i, i + 40);
@@ -685,6 +709,7 @@ export async function archiveChatAndAuditToGitHub(env, options = {}) {
           `INSERT INTO chat_archives (id, channel, archive_date, repo_path, github_sha, raw_url, enc_key, enc_iv, message_count, first_msg_at, last_msg_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(archiveId, channel, archiveDate, repoPath, committed.sha, committed.rawUrl, encKey, encIv, formatted.length, firstMsgAt, lastMsgAt),
+        ...attachIndexStmts,
         ...deleteStmts,
       ]);
 

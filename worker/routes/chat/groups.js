@@ -298,13 +298,17 @@ export async function handleGroupRoutes(request, env, path, method) {
     const { results: ghAssets } = await env.DB.prepare(
       `SELECT github_asset_id FROM messages WHERE channel = ? AND github_asset_id IS NOT NULL`
     ).bind(`grp_${groupId}`).all();
-    for (const row of (ghAssets || [])) {
+    const { results: archAssets } = await env.DB.prepare(
+      `SELECT github_asset_id FROM chat_attachment_index WHERE channel = ? AND github_asset_id IS NOT NULL`
+    ).bind(`grp_${groupId}`).all().catch(() => ({ results: [] }));
+    for (const row of [...(ghAssets || []), ...(archAssets || [])]) {
       await deleteGitHubAsset(env, row.github_asset_id);
     }
 
     await env.DB.batch([
       env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`).bind(`grp_${groupId}`),
       env.DB.prepare(`DELETE FROM message_attachments WHERE message_id IN (SELECT id FROM messages WHERE channel = ?)`).bind(`grp_${groupId}`),
+      env.DB.prepare(`DELETE FROM chat_attachment_index WHERE channel = ?`).bind(`grp_${groupId}`),
       env.DB.prepare(`DELETE FROM chat_archives WHERE channel = ?`).bind(`grp_${groupId}`),
       env.DB.prepare(`DELETE FROM group_members WHERE group_id = ?`).bind(groupId),
       env.DB.prepare(`DELETE FROM messages WHERE channel = ?`).bind(`grp_${groupId}`),
