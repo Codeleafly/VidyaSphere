@@ -24,12 +24,12 @@
 
 | Layer | Technology | Delivery / Runtime Mechanism |
 | :--- | :--- | :--- |
-| **Frontend UI** | HTML5, CSS3, Vanilla JS (ES Modules) | Static assets served via Worker `[assets]` (`client/`) |
+| **Frontend UI** | HTML5, CSS3, Vanilla JS (ES Modules) | Static assets served via Worker `[assets]` (`client/`, 17 mobile-first M3 pages, `viewport-fit=cover`, zero external font CDNs) |
 | **Styling & Icons** | Tailwind CSS CDN + Lucide Icons CDN | Direct `<script>` CDN tags (Zero CLI / Zero bundler) |
 | **Backend API** | Cloudflare Workers | Pure ES Modules (`worker/index.js`), 0 npm runtime packages |
 | **Database** | Cloudflare D1 (SQLite) | Relational metadata + 60KB temporary staging chunks + local `node:sqlite` dev parity |
 | **Blob & Archive Storage** | VidyaSphere Cloud (GitHub Releases + Repo Contents) | 7-day rolling Releases for `.gz` notes & `.enc` chat files; `.enc.txt` repo archives |
-| **Realtime Engine** | Native `WebSocketPair` + REST Sync | Edge WebSocket broadcast with 15-min idle socket reset |
+| **Realtime Engine** | Native `WebSocketPair` + REST Sync | Edge WebSocket chat & `notification` broadcasts, `/api/notifications/feed`, 15-min idle socket reset |
 | **Scheduled Cron** | Cloudflare Cron Trigger (`*/15 * * * *`) | 15-min cleanup, D1->Release migration, encrypted chat/audit archiving & idle reset |
 
 ---
@@ -50,7 +50,7 @@
   * Standard-scoped visibility: Students see only their own standard; Teachers see their assigned classes; Admins see all.
   * Direct uploads up to **25MB**, **NO file expiry** (active full academic year).
   * Daily quotas: **10/day** (Student), **20/day** (Teacher + Verified badge), **Unlimited** (Admin), plus unlimited Google Drive links.
-* **Storage:** Unencrypted gzipped `.gz` blobs staged in `note_files` (`d1_pending`) and migrated by Cron into 7-day rolling GitHub Releases (`notes-<year>-w<start>`, `note_<id>.gz`).
+* **Storage & Preview:** Unencrypted gzipped `.gz` blobs staged in `note_files` (`d1_pending`) and migrated by Cron into 7-day rolling GitHub Releases (`notes-<year>-w<start>`, `note_<id>.gz`). `GET /api/notes/:id/file` defaults to `Content-Disposition: inline` for non-download new-tab **Preview** (via `openBlobPreview` with inline modal fallback) and uses `?download=1` for explicit `attachment` **Download**.
 * **Endpoints:** `GET /api/notes`, `POST /api/notes/upload`, `GET /api/notes/:id/access`, `GET /api/notes/:id/file`, `PUT /api/notes/:id`, `DELETE /api/notes/:id`, `POST /api/notes/:id/report`.
 
 ### 🗳️ PHASE 3: ACADEMIC Q&A FORUM & SCHOOL POLLS
@@ -59,9 +59,11 @@
   * Q&A: `GET/POST /api/qa/questions`, `GET/DELETE /api/qa/questions/:id`, `POST /api/qa/questions/:id/answers`, `DELETE /api/qa/answers/:id`, `POST /api/qa/answers/:id/accept`, `POST /api/qa/answers/:id/endorse`.
   * Polls: `GET/POST /api/polls`, `POST /api/polls/:id/vote` (`409` duplicate block), `POST /api/polls/:id/close`, `DELETE /api/polls/:id`.
 
-### 💬 PHASES 4–6: REALTIME CHAT, EXAMS & TEACHER STUDIO
+### 💬 PHASES 4–6: REALTIME CHAT, NOTIFICATIONS, EXAMS & TEACHER STUDIO
 * **Database Tables:** `messages`, `message_attachments`, `message_attachment_chunks`, `direct_chats`, `chat_groups`, `group_members`, `exams`, `lessons`, `quizzes`, `quiz_attempts`, `homework`.
-* **Chat (`worker/routes/chat/*`):** WebSocket (`/api/chat/ws`), REST messages with quote replies/reactions/pinning/search, consent-first DMs (`/api/chat/dms*`), private study groups (`/api/chat/groups*`).
+* **Chat (`worker/routes/chat/*`):** WebSocket (`/api/chat/ws`), REST messages with quote replies/reactions/pinning/search, consent-first DMs (`/api/chat/dms*`), private study groups (`/api/chat/groups*`), and non-download new-tab attachment **Preview** (images, PDFs, text) alongside **Get** download.
+* **Realtime Notifications (`worker/routes/notifications.js`, `client/js/notifications.js`):** Zero-extra-table `GET /api/notifications/feed` (class/role-scoped with `?since=`) + WebSocket `notification` broadcasts (`broadcastNotificationEvent`) across announcements, exams, homework, lessons, quizzes, notes, Q&A answers, and chat messages; powers Notification Bell, Notification Center Drawer, Browser `Notification` permission prompt, and deep links across Student, Teacher Studio, and Admin portals.
+* **Next-Era Mobile-First UI (`client/css/custom.css`, `client/js/ui.js`, `client/js/layout.js`):** 17 responsive Material You (M3) pages with `viewport-fit=cover`, safe-area mobile bottom navigation & bottom-sheet modals (`.vs-safe-pb`, `.vs-bottom-nav`, `.vs-safe-sheet-pb`), skeleton shimmers, 44px+ touch targets, and zero external font CDNs.
 * **Exams (`worker/routes/exams.js`):** Board/School exams (`/api/admin/exams*`) + scoped Class Teacher unit tests (`/api/teacher/exams*`).
 * **Teacher Studio (`worker/routes/teacher.js`, `lessons.js`, `quizzes.js`, `homework.js`):** Chapter lessons, anti-cheat 5-min MCQ quizzes (`UNIQUE(quiz_id, student_id)`), daily homework feed, scoped class student approvals, and DM privacy toggle.
 

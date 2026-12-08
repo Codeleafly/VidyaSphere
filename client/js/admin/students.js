@@ -93,23 +93,23 @@ export async function loadStudentAccounts(currentAdminUser, onRefreshAll) {
           </div>
           <div class="pt-2 border-t border-[var(--md-outline)] flex items-center gap-2 flex-wrap">
             ${isThisTeacher ? `
-              <button class="edit-teacher-btn m3-btn-tonal py-1.5 px-3 text-xs" data-id="${escapeHtml(s.id)}">Edit Scope</button>
+              <button class="edit-teacher-btn m3-btn-tonal m3-btn-compact py-1.5 px-3.5 text-xs" data-id="${escapeHtml(s.id)}">Edit Scope</button>
             ` : ''}
             ${isThisRootAdmin ? `<span class="text-xs font-bold text-amber-800">Admin (Protected)</span>` : `
               ${canManageStatus ? `
-                <button class="status-toggle-btn py-1.5 px-3 rounded-full text-xs font-bold ${s.account_status === 'active' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}"
+                <button class="status-toggle-btn min-h-[38px] py-1.5 px-3.5 rounded-full text-xs font-bold ${s.account_status === 'active' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}"
                   data-id="${escapeHtml(s.id)}" data-action="${s.account_status === 'active' ? 'suspended' : 'active'}">
                   ${s.account_status === 'active' ? 'Suspend' : 'Reactivate'}
                 </button>
               ` : `<span class="text-[11px] text-slate-400 italic">Protected (Lead Admin Only)</span>`}
               ${isViewerRootAdmin ? `
-                <button class="role-toggle-btn py-1.5 px-3 rounded-full bg-[var(--md-surface-container)] text-xs font-bold"
+                <button class="role-toggle-btn min-h-[38px] py-1.5 px-3.5 rounded-full bg-[var(--md-surface-container)] text-xs font-bold"
                   data-id="${escapeHtml(s.id)}" data-role="${isThisAdmin || isThisTeacher ? 'student' : 'admin'}" data-username="${escapeHtml(s.username)}">
                   ${isThisAdmin || isThisTeacher ? 'Demote to Student' : 'Promote Admin'}
                 </button>
               ` : ''}
               ${canDeleteUser ? `
-                <button class="delete-user-btn py-1.5 px-3 rounded-full bg-rose-600 text-white text-xs font-bold"
+                <button class="delete-user-btn min-h-[38px] py-1.5 px-3.5 rounded-full bg-rose-600 text-white text-xs font-bold"
                   data-id="${escapeHtml(s.id)}" data-username="${escapeHtml(s.username)}">Delete</button>
               ` : ''}
             `}
@@ -140,7 +140,7 @@ export async function loadStudentAccounts(currentAdminUser, onRefreshAll) {
               const canDeleteUser = !isThisRootAdmin && s.id !== currentAdminUser?.id && ((!isThisAdmin && !isThisTeacher) || isViewerRootAdmin);
 
               return `
-                <tr class="hover:bg-[var(--md-surface-container)]/50 ${isThisRootAdmin ? 'bg-amber-50/30' : ''}">
+                <tr class="hover:bg-[var(--md-surface-container)] ${isThisRootAdmin ? 'bg-amber-50/30' : ''}">
                   <td class="p-3.5 font-bold">${escapeHtml(s.full_name)}</td>
                   <td class="p-3.5 font-mono text-[var(--md-primary)] font-semibold">@${escapeHtml(s.username)}</td>
                   <td class="p-3.5 tabular-nums">${escapeHtml(getScopeDisplay(s))}</td>

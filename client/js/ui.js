@@ -1,5 +1,5 @@
 /**
- * Shared UI Utilities: Material You Theme Engine, XSS Escaping, URL Sanitization, Toasts & Formatters
+ * Shared UI Utilities: Material You Theme Engine, XSS Escaping, URL Sanitization, Toasts, Skeletons & Formatters
  */
 
 export const M3_THEMES = {
@@ -53,10 +53,10 @@ export function renderThemePickerHtml() {
   let current = 'blue';
   try { current = localStorage.getItem('vidyasphere_m3_theme') || 'blue'; } catch { /* ignore */ }
   return `
-    <div class="flex items-center gap-1.5" title="Material You Dynamic Color">
+    <div class="flex items-center gap-2" title="Material You Dynamic Color">
       ${Object.entries(M3_THEMES).map(([key, cfg]) => `
         <button type="button" data-m3-dot="${key}" aria-label="${cfg.label}" title="${cfg.label}"
-          class="w-4 h-4 rounded-full transition-transform cursor-pointer border border-white shadow-xs ${current === key ? 'ring-2 ring-offset-2 ring-slate-800 scale-110' : 'opacity-80 hover:opacity-100'}"
+          class="w-5 h-5 rounded-full transition-transform cursor-pointer border-2 border-white shadow-sm ${current === key ? 'ring-2 ring-offset-2 ring-slate-800 scale-110' : 'opacity-80 hover:opacity-100'}"
           style="background-color: ${cfg.swatch};"></button>
       `).join('')}
     </div>
@@ -160,16 +160,30 @@ export function formatMemberSubline(member) {
 
 export function renderRoleBadgeHtml(role, teacherType = null, isRootAdmin = false) {
   if (isRootAdmin) {
-    return `<span title="Lead Admin (Student, Teacher & Admin Access)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">Admin</span>`;
+    return `<span title="Lead Admin (Student, Teacher & Admin Access)" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200/80">Admin</span>`;
   }
   if (role === 'admin') {
-    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">Admin</span>`;
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200/80">Admin</span>`;
   }
   if (role === 'teacher') {
     const label = teacherType === 'class' ? 'Class Teacher' : 'Teacher';
-    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]">${label}</span>`;
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]">${label}</span>`;
   }
   return '';
+}
+
+export function renderSkeletonCards(count = 3, { grid = false } = {}) {
+  return Array.from({ length: count }).map(() => `
+    <div class="m3-card p-5 space-y-3 ${grid ? '' : 'w-full'}">
+      <div class="flex items-center justify-between gap-2">
+        <div class="vs-skeleton h-5 w-28 rounded-full"></div>
+        <div class="vs-skeleton h-4 w-20 rounded-full"></div>
+      </div>
+      <div class="vs-skeleton h-5 w-3/4 rounded-xl"></div>
+      <div class="vs-skeleton h-3.5 w-full rounded-lg"></div>
+      <div class="vs-skeleton h-3.5 w-2/3 rounded-lg"></div>
+    </div>
+  `).join('');
 }
 
 export function showToast(message, type = 'info') {
@@ -177,15 +191,15 @@ export function showToast(message, type = 'info') {
   if (!toastContainer) {
     toastContainer = document.createElement('div');
     toastContainer.id = 'toast-container';
-    toastContainer.className = 'fixed bottom-20 md:bottom-5 right-4 left-4 md:left-auto z-[80] flex flex-col gap-2 md:max-w-sm pointer-events-none';
+    toastContainer.className = 'fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-4 left-4 md:left-auto z-[80] flex flex-col gap-2 md:max-w-sm pointer-events-none';
     document.body.appendChild(toastContainer);
   }
 
   const styles = {
-    success: 'bg-[#1f2937] text-white border-emerald-400/30',
-    error: 'bg-[#b3261e] text-white border-rose-300/30',
-    info: 'bg-[#1f2937] text-white border-sky-400/30',
-    warning: 'bg-amber-400 text-slate-950 border-amber-500/40',
+    success: 'bg-slate-900/95 backdrop-blur-md text-white border-emerald-400/35',
+    error: 'bg-[#b3261e]/95 backdrop-blur-md text-white border-rose-300/35',
+    info: 'bg-slate-900/95 backdrop-blur-md text-white border-sky-400/35',
+    warning: 'bg-amber-400/95 backdrop-blur-md text-slate-950 border-amber-500/45',
   };
   const dotColors = {
     success: 'bg-emerald-400',
@@ -195,18 +209,19 @@ export function showToast(message, type = 'info') {
   };
 
   const toast = document.createElement('div');
-  toast.className = `${styles[type] || styles.info} border px-4 py-3 rounded-2xl shadow-xl shadow-slate-900/20 flex items-center gap-3 text-xs sm:text-sm font-medium toast-enter pointer-events-auto`;
+  toast.className = `${styles[type] || styles.info} border px-4 py-3 rounded-2xl shadow-xl shadow-slate-900/20 flex items-center gap-3 text-xs sm:text-sm font-medium toast-enter pointer-events-auto min-h-[44px]`;
 
   const dot = document.createElement('span');
-  dot.className = `w-2 h-2 rounded-full shrink-0 ${dotColors[type] || dotColors.info}`;
+  dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${dotColors[type] || dotColors.info}`;
 
   const textSpan = document.createElement('span');
-  textSpan.className = 'flex-1 leading-snug';
+  textSpan.className = 'flex-1 leading-snug min-w-0 break-words';
   textSpan.textContent = String(message ?? '');
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
-  closeBtn.className = 'opacity-70 hover:opacity-100 text-base leading-none px-1';
+  closeBtn.ariaLabel = 'Close notification';
+  closeBtn.className = 'opacity-75 hover:opacity-100 text-lg leading-none px-2 py-1 rounded-full shrink-0';
   closeBtn.textContent = '×';
   closeBtn.addEventListener('click', () => toast.remove());
 

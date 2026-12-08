@@ -47,7 +47,7 @@ export async function loadGroupsList(openGroupId = null) {
       const isActive = chatState.currentChatType === 'group' && chatState.currentGroupId === g.id;
 
       return `
-        <button class="group-item w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+        <button class="group-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
           isActive
             ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
             : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'
@@ -154,7 +154,7 @@ export function selectGroupConversation(data) {
 
   document.querySelectorAll('.group-item').forEach(b => {
     const active = b.dataset.groupId === data.groupId;
-    b.className = `group-item w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+    b.className = `group-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
       active
         ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
         : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'
@@ -172,14 +172,14 @@ function switchGroupModalTab(tab) {
   const panelAdd = document.getElementById('panel-group-add');
 
   if (tab === 'members') {
-    tabMembers.className = 'py-1.5 rounded-full bg-white text-[var(--md-primary)] shadow-xs transition';
-    tabAdd.className = 'py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
+    tabMembers.className = 'min-h-[38px] py-1.5 rounded-full bg-white text-[var(--md-primary)] shadow-sm transition';
+    tabAdd.className = 'min-h-[38px] py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
     panelMembers.classList.remove('hidden');
     panelAdd.classList.add('hidden');
     panelAdd.classList.remove('flex');
   } else {
-    tabAdd.className = 'py-1.5 rounded-full bg-white text-[var(--md-primary)] shadow-xs transition flex items-center justify-center gap-1';
-    tabMembers.className = 'py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition';
+    tabAdd.className = 'min-h-[38px] py-1.5 rounded-full bg-white text-[var(--md-primary)] shadow-sm transition flex items-center justify-center gap-1';
+    tabMembers.className = 'min-h-[38px] py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition';
     panelMembers.classList.add('hidden');
     panelAdd.classList.remove('hidden');
     panelAdd.classList.add('flex');

@@ -4,8 +4,9 @@
 
 import { apiRequest } from '/js/api.js';
 import { getToken } from '/js/auth.js';
-import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload, fetchAndDecryptRepoArchive } from '/js/crypto.js';
+import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload, fetchAndDecryptRepoArchive, openBlobPreview } from '/js/crypto.js';
 import { initIcons, showToast, bindModalBackdropAndEsc, escapeHtml } from '/js/ui.js';
+import { handleRealtimeNotificationEvent } from '/js/notifications.js';
 import { chatState, getDom, getDayLabel, renderMessageHtml, renderReactionsHtml, scrollToBottom } from '/js/chat/state.js';
 
 export function renderPinnedBar(pinnedMessages = []) {
@@ -45,9 +46,9 @@ function highlightMessage(msgId) {
     return;
   }
   el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  el.classList.add('ring-2', 'ring-[var(--md-primary)]', 'rounded-2xl', 'p-1', 'bg-[var(--md-primary-container)]/30');
+  el.classList.add('ring-2', 'ring-[var(--md-primary)]', 'rounded-2xl', 'p-1', 'bg-[var(--md-primary-container)]');
   setTimeout(() => {
-    el.classList.remove('ring-2', 'ring-[var(--md-primary)]', 'rounded-2xl', 'p-1', 'bg-[var(--md-primary-container)]/30');
+    el.classList.remove('ring-2', 'ring-[var(--md-primary)]', 'rounded-2xl', 'p-1', 'bg-[var(--md-primary-container)]');
   }, 1800);
 }
 
@@ -102,6 +103,7 @@ function revokePreviewUrls(rootEl) {
 export async function loadMessages() {
   const { messagesContainer } = getDom();
   const expectedChannel = chatState.currentChannel;
+  window.__vsActiveChatChannel = expectedChannel;
   try {
     const params = [`channel=${encodeURIComponent(expectedChannel)}`];
     if (chatState.searchQuery) params.push(`search=${encodeURIComponent(chatState.searchQuery)}`);
@@ -318,6 +320,8 @@ export function attachMessageActionListeners() {
     btn.dataset.bound = '1';
     btn.addEventListener('click', async () => {
       const msgId = btn.dataset.msgId;
+      const filename = btn.dataset.filename || 'image';
+      const filetype = btn.dataset.filetype || 'image/jpeg';
       const msgEl = document.getElementById(`msg-${msgId}`);
       const slot = msgEl?.querySelector('.img-preview-slot');
       if (!slot) return;
@@ -335,11 +339,12 @@ export function attachMessageActionListeners() {
       try {
         btn.disabled = true;
         btn.textContent = 'Loading...';
-        const { blob } = await fetchAndDecryptBlob({
+        const { blob, fileName } = await fetchAndDecryptBlob({
           accessEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}/access`,
           fileEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}`,
           token: getToken(),
-          fallbackType: 'image/jpeg',
+          fallbackType: filetype,
+          fallbackName: filename,
         });
         if (slot.dataset.objectUrl) {
           try { URL.revokeObjectURL(slot.dataset.objectUrl); } catch { /* ignore */ }
@@ -347,7 +352,35 @@ export function attachMessageActionListeners() {
         const url = URL.createObjectURL(blob);
         slot.dataset.objectUrl = url;
         slot.dataset.previewLoaded = '1';
-        slot.innerHTML = `<img src="${url}" alt="Attachment preview" class="max-h-64 w-full object-contain rounded-xl bg-black/5">`;
+        slot.innerHTML = `
+          <img src="${url}" alt="${escapeHtml(fileName || filename)}" class="max-h-64 w-full object-contain rounded-xl bg-black/5">
+          <div class="flex justify-end">
+            <button type="button" class="open-img-tab-btn px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-[var(--md-primary)] border border-[var(--md-outline)] font-bold text-[10px] inline-flex items-center gap-1 transition">
+              <i data-lucide="external-link" class="w-3 h-3"></i> Open in New Tab
+            </button>
+          </div>
+        `;
+        const tabBtn = slot.querySelector('.open-img-tab-btn');
+        tabBtn?.addEventListener('click', async () => {
+          if (tabBtn.disabled) return;
+          tabBtn.disabled = true;
+          const previewWin = window.open('about:blank', '_blank');
+          try { if (previewWin) previewWin.opener = null; } catch { /* ignore */ }
+          try {
+            await openBlobPreview(blob, {
+              title: fileName || filename,
+              fileName: fileName || filename,
+              mimeType: blob.type || filetype,
+              previewWin,
+            });
+          } catch (err) {
+            try { if (previewWin && !previewWin.closed) previewWin.close(); } catch { /* ignore */ }
+            showToast(err.message || 'Preview failed', 'error');
+          } finally {
+            tabBtn.disabled = false;
+          }
+        });
+        initIcons();
         slot.classList.remove('hidden');
         btn.textContent = 'Hide';
       } catch (err) {
@@ -355,6 +388,42 @@ export function attachMessageActionListeners() {
         btn.textContent = 'Preview';
       } finally {
         btn.disabled = false;
+      }
+    });
+  });
+
+  messagesContainer.querySelectorAll('.preview-file-btn').forEach(btn => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      const msgId = btn.dataset.msgId;
+      const filename = btn.dataset.filename || 'attachment.pdf';
+      const filetype = btn.dataset.filetype || '';
+      const origText = btn.textContent;
+      const previewWin = window.open('about:blank', '_blank');
+      try {
+        btn.disabled = true;
+        btn.textContent = 'Opening...';
+        const { blob, fileName } = await fetchAndDecryptBlob({
+          accessEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}/access`,
+          fileEndpoint: `/api/chat/attachments/${encodeURIComponent(msgId)}`,
+          token: getToken(),
+          fallbackType: filetype || 'application/pdf',
+          fallbackName: filename,
+        });
+        await openBlobPreview(blob, {
+          title: fileName || filename,
+          fileName: fileName || filename,
+          mimeType: blob.type || filetype,
+          previewWin,
+        });
+      } catch (err) {
+        try { if (previewWin && !previewWin.closed) previewWin.close(); } catch { /* ignore */ }
+        showToast(err.message || 'Preview failed', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
       }
     });
   });
@@ -401,12 +470,15 @@ export function attachMessageActionListeners() {
     if (btn.dataset.bound) return;
     btn.dataset.bound = '1';
     btn.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
         const res = await apiRequest(`/chat/messages/${encodeURIComponent(btn.dataset.msgId)}/pin`, { method: 'POST' });
         showToast(res.message || 'Pin updated', 'info');
         loadMessages();
       } catch (e) {
         showToast(e.message, 'error');
+        btn.disabled = false;
       }
     });
   });
@@ -460,13 +532,15 @@ export function initEditMessageModal() {
   document.getElementById('cancel-edit-btn')?.addEventListener('click', closeHandler);
   bindModalBackdropAndEsc(editMsgModal, closeHandler);
 
-  document.getElementById('save-edit-btn')?.addEventListener('click', async () => {
-    if (!chatState.editingMessageId) return;
+  const saveBtn = document.getElementById('save-edit-btn');
+  saveBtn?.addEventListener('click', async () => {
+    if (!chatState.editingMessageId || saveBtn.disabled) return;
     const newContent = editMsgInput.value.trim();
     if (!newContent) {
       showToast('Message cannot be empty', 'warning');
       return;
     }
+    saveBtn.disabled = true;
     try {
       await apiRequest(`/chat/messages/${encodeURIComponent(chatState.editingMessageId)}`, {
         method: 'PUT',
@@ -477,6 +551,8 @@ export function initEditMessageModal() {
       loadMessages();
     } catch (e) {
       showToast(e.message, 'error');
+    } finally {
+      saveBtn.disabled = false;
     }
   });
 }
@@ -627,8 +703,10 @@ function renderTypingBar() {
 }
 
 let wsReconnectTimer = null;
+let wsReconnectAttempts = 0;
 
 export function connectWebSocket(onDmUpdate) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   const token = getToken();
   if (!token) return;
   if (chatState.ws && (chatState.ws.readyState === WebSocket.OPEN || chatState.ws.readyState === WebSocket.CONNECTING)) {
@@ -648,13 +726,14 @@ export function connectWebSocket(onDmUpdate) {
     chatState.ws = ws;
 
     ws.onopen = () => {
+      wsReconnectAttempts = 0;
       if (connectionStatus) connectionStatus.textContent = 'Live';
       if (connectionDot) connectionDot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0';
 
       if (chatState.wsPingTimer) clearInterval(chatState.wsPingTimer);
       chatState.wsPingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'ping' }));
+        if (ws.readyState === WebSocket.OPEN && document.visibilityState === 'visible') {
+          try { ws.send(JSON.stringify({ type: 'ping' })); } catch { /* ignore */ }
         }
       }, 20000);
     };
@@ -662,6 +741,10 @@ export function connectWebSocket(onDmUpdate) {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        if (data.type === 'notification') {
+          handleRealtimeNotificationEvent(data);
+          return;
+        }
         if ((data.type === 'pong' || data.type === 'presence') && onlineCountBadge && data.onlineCount) {
           onlineCountBadge.textContent = `(${data.onlineCount} online)`;
           onlineCountBadge.classList.remove('hidden');
@@ -742,20 +825,31 @@ export function connectWebSocket(onDmUpdate) {
     };
 
     ws.onclose = () => {
-      if (chatState.wsPingTimer) clearInterval(chatState.wsPingTimer);
+      if (chatState.wsPingTimer) {
+        clearInterval(chatState.wsPingTimer);
+        chatState.wsPingTimer = null;
+      }
       if (chatState.ws === ws) chatState.ws = null;
       if (connectionStatus) connectionStatus.textContent = 'Auto-Sync';
       if (connectionDot) connectionDot.className = 'w-2 h-2 rounded-full bg-amber-500 shrink-0';
       if (onlineCountBadge) onlineCountBadge.classList.add('hidden');
+      if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       if (!wsReconnectTimer) {
-        wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(onDmUpdate); }, 4000);
+        const delay = Math.min(4000 * Math.pow(2, wsReconnectAttempts), 30000);
+        wsReconnectAttempts = Math.min(wsReconnectAttempts + 1, 4);
+        wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(onDmUpdate); }, delay);
       }
     };
 
-    ws.onerror = () => ws.close();
+    ws.onerror = () => {
+      try { ws.close(); } catch { /* ignore */ }
+    };
   } catch {
-    if (!wsReconnectTimer) {
-      wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(onDmUpdate); }, 5000);
+    if (document.visibilityState === 'visible' && !wsReconnectTimer) {
+      const delay = Math.min(5000 * Math.pow(2, wsReconnectAttempts), 30000);
+      wsReconnectAttempts = Math.min(wsReconnectAttempts + 1, 4);
+      wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(onDmUpdate); }, delay);
     }
   }
 }

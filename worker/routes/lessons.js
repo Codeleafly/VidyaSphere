@@ -6,6 +6,7 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
+import { broadcastNotificationEvent } from './chat/ws.js';
 
 export async function handleLessonsRoutes(request, env, path, method) {
   // GET /api/lessons - List lessons filtered by className, subject, search, or teacherId
@@ -94,6 +95,17 @@ export async function handleLessonsRoutes(request, env, path, method) {
         resCheck ? resCheck.url : null,
         academicYear
       ).run();
+
+      broadcastNotificationEvent({
+        id: `notif_${id}`,
+        category: 'lesson',
+        title: `New Lesson: ${cleanTitle}`,
+        body: `${cleanSubject} • ${cleanClass}${chapter ? ' • ' + String(chapter).trim() : ''}`,
+        url: '/dashboard/lessons.html',
+        targetClass: cleanClass,
+        actorId: auth.user.id,
+        createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      }, { targetClass: cleanClass, excludeUserId: auth.user.id });
 
       return successResponse({ id }, 'Chapter lesson published!', 201);
     } catch (err) {

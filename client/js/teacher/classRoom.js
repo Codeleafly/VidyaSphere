@@ -36,7 +36,7 @@ export async function loadTeacherNotices(user) {
           <p class="text-xs text-[var(--md-on-surface-variant)]">${escapeHtml(a.content)}</p>
         </div>
         ${isAdmin || a.author_role !== 'admin' || a.author_id === user.id ? `
-          <button class="del-t-ann-btn px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold shrink-0" data-id="${escapeHtml(a.id)}">Delete</button>
+          <button class="del-t-ann-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold shrink-0" data-id="${escapeHtml(a.id)}">Delete</button>
         ` : ''}
       </div>
     `).join('');
@@ -85,12 +85,12 @@ export async function loadTeacherUnitTests(user) {
           </div>
           <p class="text-xs text-slate-500 tabular-nums">${escapeHtml(ex.exam_date)} ${ex.start_time ? '• ' + escapeHtml(ex.start_time) : ''} ${ex.syllabus ? '• ' + escapeHtml(ex.syllabus) : ''}</p>
         </div>
-        <div class="flex gap-1.5">
-          <button class="edit-ut-btn px-3 py-1 rounded-full bg-slate-100 text-xs font-bold"
+        <div class="flex gap-1.5 shrink-0">
+          <button class="edit-ut-btn min-h-[36px] px-3 py-1 rounded-full bg-slate-100 text-xs font-bold"
             data-id="${escapeHtml(ex.id)}" data-title="${escapeHtml(ex.title)}" data-subject="${escapeHtml(ex.subject)}"
             data-date="${escapeHtml(ex.exam_date)}" data-start="${escapeHtml(ex.start_time || '')}"
             data-syllabus="${escapeHtml(ex.syllabus || '')}" data-class="${escapeHtml(ex.class_name || '')}">Edit</button>
-          <button class="del-ut-btn px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-bold" data-id="${escapeHtml(ex.id)}">Delete</button>
+          <button class="del-ut-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-bold" data-id="${escapeHtml(ex.id)}">Delete</button>
         </div>
       </div>
     `).join('');
@@ -163,10 +163,10 @@ export async function loadClassRoster(user) {
           </div>
           ${isPending ? `
             <div class="flex gap-2 shrink-0">
-              <button class="ct-approve-btn m3-btn-primary px-3.5 py-2 text-xs flex items-center gap-1" data-id="${escapeHtml(s.id)}">
+              <button class="ct-approve-btn m3-btn-primary m3-btn-compact px-4 py-2 text-xs flex items-center gap-1" data-id="${escapeHtml(s.id)}">
                 <i data-lucide="check" class="w-3.5 h-3.5"></i> Approve
               </button>
-              <button class="ct-reject-btn px-3 py-2 rounded-full bg-rose-50 text-rose-700 font-bold text-xs" data-id="${escapeHtml(s.id)}">Reject</button>
+              <button class="ct-reject-btn min-h-[38px] px-3.5 py-2 rounded-full bg-rose-50 text-rose-700 font-bold text-xs" data-id="${escapeHtml(s.id)}">Reject</button>
             </div>
           ` : ''}
         </div>

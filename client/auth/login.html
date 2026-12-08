@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="google-site-verification" content="3XYEbXoLsICQETuhAq5vufhJyrxTf3h_AjqzEMpNzbs" />
   <title>Sign In | VidyaSphere School Portal</title>
   <meta name="description" content="Sign in to VidyaSphere with your username and password to access your Student Portal, Teacher Studio, or Admin Core dashboard.">
@@ -41,19 +41,20 @@
     })();
   </script>
 </head>
-<body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex items-center justify-center p-4">
+<body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-[100dvh] flex items-center justify-center p-4">
 
   <div class="w-full max-w-md space-y-5">
-    <div class="text-center">
+    <div class="flex items-center justify-between px-1">
       <a href="/index.html?landing=1" class="inline-flex items-center gap-2.5 font-extrabold text-xl tracking-tight">
         <span class="w-10 h-10 rounded-2xl bg-[var(--md-primary)] text-[var(--md-on-primary)] flex items-center justify-center shadow-sm">
           <i data-lucide="graduation-cap" class="w-5 h-5"></i>
         </span>
         VidyaSphere
       </a>
+      <div id="auth-theme-dots" class="flex items-center"></div>
     </div>
 
-    <div class="m3-card p-6 sm:p-8 space-y-5 shadow-lg shadow-slate-900/5">
+    <div class="m3-card p-6 sm:p-8 space-y-5 shadow-xl shadow-slate-900/5">
       <div>
         <h1 class="text-2xl font-extrabold tracking-tight">Sign in</h1>
         <p class="text-xs text-[var(--md-on-surface-variant)] mt-1">Use your Student, Teacher, or Admin account</p>
@@ -63,7 +64,7 @@
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--md-on-surface-variant)] mb-1.5">Username</label>
           <div class="relative">
-            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
               <i data-lucide="user" class="w-4 h-4"></i>
             </span>
             <input type="text" id="username" required
@@ -75,13 +76,13 @@
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--md-on-surface-variant)] mb-1.5">Password</label>
           <div class="relative">
-            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
               <i data-lucide="key" class="w-4 h-4"></i>
             </span>
             <input type="password" id="password" required
-              class="m3-input w-full pl-10 pr-10 py-3 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-sm transition"
+              class="m3-input w-full pl-10 pr-12 py-3 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-sm transition"
               placeholder="••••••••">
-            <button type="button" id="toggle-pw" class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-700" title="Show/Hide Password">
+            <button type="button" id="toggle-pw" class="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-slate-400 hover:text-slate-700" title="Show/Hide Password" aria-label="Show or hide password">
               <i data-lucide="eye" class="w-4 h-4"></i>
             </button>
           </div>
@@ -94,17 +95,17 @@
         </button>
       </form>
 
-      <div class="bg-[var(--md-surface-container)] rounded-2xl p-3 text-[11px] text-[var(--md-on-surface-variant)] flex items-center justify-center gap-1.5 font-medium">
-        <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600"></i>
+      <div class="bg-[var(--md-surface-container)] rounded-2xl p-3 text-[11px] text-[var(--md-on-surface-variant)] flex items-center justify-center gap-1.5 font-medium border border-[var(--md-outline)]">
+        <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600 shrink-0"></i>
         <span>256-Bit High-Entropy Session Auth</span>
       </div>
 
-      <div class="border-t border-[var(--md-outline)] pt-4 text-center space-y-2 text-xs">
+      <div class="border-t border-[var(--md-outline)] pt-4 text-center space-y-2.5 text-xs">
         <p class="text-[var(--md-on-surface-variant)]">
           New to VidyaSphere? <a href="/auth/register.html" class="font-bold text-[var(--md-primary)] hover:underline">Create Account</a>
         </p>
         <p>
-          <a href="/guide.html" class="font-semibold text-[var(--md-on-surface-variant)] hover:text-[var(--md-primary)]">Read Platform Guide &rarr;</a>
+          <a href="/guide.html" class="inline-flex items-center gap-1 font-semibold text-[var(--md-on-surface-variant)] hover:text-[var(--md-primary)] py-1">Read Platform Guide &rarr;</a>
         </p>
       </div>
     </div>
@@ -113,8 +114,10 @@
   <script type="module">
     import { apiRequest } from '/js/api.js';
     import { saveSession, getHomeRouteForUser } from '/js/auth.js';
-    import { showToast, initIcons } from '/js/ui.js';
+    import { showToast, initIcons, renderThemePickerHtml, bindThemePicker } from '/js/ui.js';
 
+    const themeEl = document.getElementById('auth-theme-dots');
+    if (themeEl) { themeEl.innerHTML = renderThemePickerHtml(); bindThemePicker(themeEl); }
     initIcons();
 
     const pwInput = document.getElementById('password');

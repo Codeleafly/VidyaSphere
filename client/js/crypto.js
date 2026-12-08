@@ -141,6 +141,229 @@ export function triggerBlobDownload(blob, filename) {
   setTimeout(() => window.URL.revokeObjectURL(url), 1500);
 }
 
+export function inferPreviewMimeType(fileName = '', fallbackType = '') {
+  const cleanType = String(fallbackType || '').split(';')[0].trim().toLowerCase();
+  if (cleanType === 'text/html' || cleanType === 'application/xhtml+xml') {
+    return 'text/plain; charset=utf-8';
+  }
+  if (cleanType && cleanType !== 'application/octet-stream') {
+    return cleanType;
+  }
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  if (lower.endsWith('.bmp')) return 'image/bmp';
+  if (lower.endsWith('.txt') || lower.endsWith('.log')) return 'text/plain; charset=utf-8';
+  if (lower.endsWith('.md')) return 'text/markdown; charset=utf-8';
+  if (lower.endsWith('.csv')) return 'text/csv; charset=utf-8';
+  if (lower.endsWith('.json')) return 'application/json; charset=utf-8';
+  if (lower.endsWith('.zip')) return 'application/zip';
+  if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (lower.endsWith('.doc')) return 'application/msword';
+  return cleanType || 'application/octet-stream';
+}
+
+export function isPreviewableMimeType(mimeType = '') {
+  const mt = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  if (!mt) return false;
+  if (mt === 'application/pdf' || mt === 'application/json') return true;
+  if (mt.startsWith('image/')) return true;
+  if (mt.startsWith('text/')) return true;
+  return false;
+}
+
+export function parseDownloadFilenameFromHeaders(res, fallbackTitle = 'note', blobType = '') {
+  const cd = res?.headers?.get('Content-Disposition') || '';
+  const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  const asciiMatch = cd.match(/filename="([^"]+)"/i);
+  const mt = (blobType || '').toLowerCase();
+  const ext = mt.includes('png') ? 'png'
+    : (mt.includes('webp') ? 'webp'
+      : (mt.includes('gif') ? 'gif'
+        : (mt.includes('jpeg') || mt.includes('jpg') ? 'jpg'
+          : (mt.includes('csv') ? 'csv'
+            : (mt.includes('json') ? 'json'
+              : (mt.includes('plain') ? 'txt' : 'pdf'))))));
+  let cleanName = `${String(fallbackTitle || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
+  if (utf8Match && utf8Match[1]) {
+    try { cleanName = decodeURIComponent(utf8Match[1]); } catch { /* fallback */ }
+  } else if (asciiMatch && asciiMatch[1]) {
+    cleanName = asciiMatch[1];
+  }
+  return cleanName;
+}
+
+export async function fetchNoteBlob({ noteId, token, isEncrypted = false, fallbackTitle = 'note', fallbackType = 'application/pdf', download = false }) {
+  if (isEncrypted) {
+    return await fetchAndDecryptBlob({
+      accessEndpoint: `/api/notes/${encodeURIComponent(noteId)}/access`,
+      fileEndpoint: `/api/notes/${encodeURIComponent(noteId)}/file`,
+      token,
+      fallbackType,
+      fallbackName: `${fallbackTitle || 'note'}.pdf`,
+    });
+  }
+  const query = download ? 'download=1' : 'disposition=inline';
+  const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/file?${query}`, {
+    headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `Failed to load note (${res.status})`);
+  }
+  const rawBlob = await res.blob();
+  const contentType = res.headers.get('Content-Type') || rawBlob.type || fallbackType || 'application/pdf';
+  const blob = rawBlob.type === contentType ? rawBlob : new Blob([rawBlob], { type: contentType });
+  const fileName = parseDownloadFilenameFromHeaders(res, fallbackTitle, contentType);
+  return { blob, fileName, isEncrypted: false, storageState: res.headers.get('X-VS-Storage-State') || 'd1_pending' };
+}
+
+function revokeModalObjectUrl(modal) {
+  const prevUrl = modal?.dataset?.activeObjUrl;
+  if (prevUrl) {
+    try { window.URL.revokeObjectURL(prevUrl); } catch { /* ignore */ }
+    delete modal.dataset.activeObjUrl;
+  }
+}
+
+async function showInlineBlobPreviewModal(objUrl, blob, { title = 'File Preview', fileName = '', mimeType = 'application/pdf' } = {}) {
+  let modal = document.getElementById('vs-file-preview-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'vs-file-preview-modal';
+    modal.className = 'fixed inset-0 z-[75] bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-5';
+    modal.innerHTML = `
+      <div class="bg-white rounded-[28px] w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-[var(--md-outline)] modal-enter">
+        <div class="px-5 py-3.5 border-b border-[var(--md-outline)] flex items-center justify-between gap-3 bg-[var(--md-surface-container)]">
+          <h3 id="vs-preview-modal-title" class="text-sm font-extrabold truncate"></h3>
+          <div class="flex items-center gap-2 shrink-0">
+            <a id="vs-preview-modal-open-tab" href="#" target="_blank" rel="noopener noreferrer" class="m3-btn-tonal px-3 py-1.5 text-xs inline-flex items-center gap-1">Open in New Tab</a>
+            <button type="button" id="vs-preview-modal-close" class="px-3 py-1.5 rounded-full bg-white border border-[var(--md-outline)] text-xs font-bold hover:bg-slate-100">Close</button>
+          </div>
+        </div>
+        <div id="vs-preview-modal-body" class="p-3 sm:p-4 overflow-auto flex-1 bg-[var(--md-surface)]"></div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    const closeFn = () => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      const body = modal.querySelector('#vs-preview-modal-body');
+      if (body) body.innerHTML = '';
+      revokeModalObjectUrl(modal);
+    };
+    modal.querySelector('#vs-preview-modal-close')?.addEventListener('click', closeFn);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeFn(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeFn();
+    });
+    window.addEventListener('pagehide', () => revokeModalObjectUrl(modal));
+  }
+
+  revokeModalObjectUrl(modal);
+  if (objUrl) modal.dataset.activeObjUrl = objUrl;
+
+  const baseMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
+  const canOpenRawTab = isPreviewableMimeType(baseMime) && baseMime !== 'image/svg+xml' && baseMime !== 'text/html';
+
+  const titleEl = modal.querySelector('#vs-preview-modal-title');
+  const openTabEl = modal.querySelector('#vs-preview-modal-open-tab');
+  const bodyEl = modal.querySelector('#vs-preview-modal-body');
+  if (titleEl) titleEl.textContent = title;
+  if (openTabEl) {
+    openTabEl.href = canOpenRawTab ? objUrl : '#';
+    openTabEl.classList.toggle('hidden', !canOpenRawTab);
+    openTabEl.classList.toggle('inline-flex', canOpenRawTab);
+  }
+
+  if (bodyEl) {
+    bodyEl.innerHTML = '';
+    if (!isPreviewableMimeType(baseMime)) {
+      const box = document.createElement('div');
+      box.className = 'p-8 text-center bg-white rounded-2xl border border-[var(--md-outline)] space-y-3';
+      const msg = document.createElement('p');
+      msg.className = 'text-xs sm:text-sm font-bold text-slate-700';
+      msg.textContent = `In-browser preview is unavailable for "${fileName || title}" (${baseMime || 'binary file'}).`;
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'm3-btn-primary px-5 py-2 text-xs';
+      dlBtn.textContent = 'Download File';
+      dlBtn.addEventListener('click', () => triggerBlobDownload(blob, fileName || title || 'download'));
+      box.append(msg, dlBtn);
+      bodyEl.appendChild(box);
+    } else if (baseMime.startsWith('image/')) {
+      const img = document.createElement('img');
+      img.src = objUrl;
+      img.alt = title;
+      img.className = 'max-h-[75vh] mx-auto object-contain rounded-2xl bg-black/5';
+      bodyEl.appendChild(img);
+    } else if (baseMime.startsWith('text/') || baseMime === 'application/json') {
+      const pre = document.createElement('pre');
+      pre.className = 'text-xs font-mono whitespace-pre-wrap break-words p-4 bg-white rounded-2xl border border-[var(--md-outline)] max-h-[75vh] overflow-auto';
+      pre.textContent = await blob.text();
+      bodyEl.appendChild(pre);
+    } else {
+      const iframe = document.createElement('iframe');
+      iframe.src = objUrl;
+      iframe.title = title;
+      iframe.className = 'w-full h-[75vh] rounded-2xl border border-[var(--md-outline)] bg-white';
+      bodyEl.appendChild(iframe);
+    }
+  }
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+export async function openBlobPreview(blob, { title = 'File Preview', fileName = '', mimeType = '', previewWin = null } = {}) {
+  const rawProvided = String(blob?.type || mimeType || '').split(';')[0].trim().toLowerCase();
+  const resolvedType = inferPreviewMimeType(fileName, blob?.type || mimeType);
+  const baseResolved = String(resolvedType || '').split(';')[0].trim().toLowerCase();
+  const typedBlob = blob.type === resolvedType ? blob : new Blob([blob], { type: resolvedType });
+
+  try { if (previewWin) previewWin.opener = null; } catch { /* ignore */ }
+
+  const canNewTab =
+    isPreviewableMimeType(baseResolved) &&
+    baseResolved !== 'image/svg+xml' &&
+    rawProvided !== 'text/html' &&
+    rawProvided !== 'application/xhtml+xml';
+
+  if (!canNewTab) {
+    try { if (previewWin && !previewWin.closed) previewWin.close(); } catch { /* ignore */ }
+    const modalUrl = isPreviewableMimeType(baseResolved) ? window.URL.createObjectURL(typedBlob) : '';
+    await showInlineBlobPreviewModal(modalUrl, typedBlob, {
+      title: title || fileName || 'File Preview',
+      fileName: fileName || title || 'download',
+      mimeType: resolvedType,
+    });
+    return { mode: 'modal', url: modalUrl, mimeType: resolvedType };
+  }
+
+  const objUrl = window.URL.createObjectURL(typedBlob);
+
+  if (previewWin && !previewWin.closed) {
+    try {
+      previewWin.location.href = objUrl;
+      setTimeout(() => { try { window.URL.revokeObjectURL(objUrl); } catch { /* ignore */ } }, 300000);
+      return { mode: 'tab', url: objUrl, mimeType: resolvedType };
+    } catch {
+      // Fallback to inline modal below
+    }
+  }
+
+  await showInlineBlobPreviewModal(objUrl, typedBlob, {
+    title: title || fileName || 'File Preview',
+    fileName: fileName || title || 'download',
+    mimeType: resolvedType,
+  });
+  return { mode: 'modal', url: objUrl, mimeType: resolvedType };
+}
+
 /**
  * Fetch and decrypt a VIDYASPHERE-ENC-V1 .enc.txt archive from GitHub Repo in browser memory.
  */

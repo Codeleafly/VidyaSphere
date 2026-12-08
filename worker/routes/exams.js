@@ -9,6 +9,7 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
+import { broadcastNotificationEvent } from './chat/ws.js';
 
 export async function handleExamsRoutes(request, env, path, method) {
   // GET /api/exams - Fetch exam timetable
@@ -141,6 +142,17 @@ export async function handleExamsRoutes(request, env, path, method) {
           VALUES (?, ?, ?, 'exam', ?, ?, 1, ?)
         `).bind(annId, `${label}: ${title}`, annContent, targetNoticeClass, auth.user.id, expiresAt).run();
       }
+
+      broadcastNotificationEvent({
+        id: `notif_${examId}`,
+        category: 'exam',
+        title: `${finalExamType === 'unit_test' ? 'Class Test' : 'Exam'} Scheduled: ${cleanTitle}`,
+        body: `${cleanSubject} • ${cleanDate}${startTime ? ' at ' + String(startTime).trim() : ''}`,
+        url: '/dashboard/exams.html',
+        targetClass: finalClassName,
+        actorId: auth.user.id,
+        createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      }, { targetClass: finalClassName, excludeUserId: auth.user.id });
 
       return successResponse({ id: examId, examType: finalExamType, className: finalClassName }, 'Exam schedule created successfully', 201);
     } catch (err) {

@@ -17,6 +17,7 @@ import { handleTeacherRoutes } from './routes/teacher.js';
 import { handleLessonsRoutes } from './routes/lessons.js';
 import { handleQuizzesRoutes } from './routes/quizzes.js';
 import { handleHomeworkRoutes } from './routes/homework.js';
+import { handleNotificationRoutes } from './routes/notifications.js';
 import { deleteGitHubAsset, migratePendingStorageToGitHub, archiveChatAndAuditToGitHub } from './utils/githubStorage.js';
 import { resetIdleSockets } from './routes/chat/ws.js';
 
@@ -171,6 +172,11 @@ export default {
         // Phase 4: Realtime School Chat
         if (path.startsWith('/api/chat/')) {
           return await handleChatRoutes(request, env, path, method);
+        }
+
+        // Realtime Notifications Feed
+        if (path.startsWith('/api/notifications/')) {
+          return await handleNotificationRoutes(request, env, path, method);
         }
 
         // Student Directory & Classmate Discovery (Active Students & Admins)

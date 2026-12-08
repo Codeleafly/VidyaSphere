@@ -4,7 +4,7 @@
 
 import { apiRequest } from '/js/api.js';
 import { getToken } from '/js/auth.js';
-import { fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
+import { fetchNoteBlob, openBlobPreview, triggerBlobDownload } from '/js/crypto.js';
 import { escapeHtml, safeUrl, formatDate, formatFileSize, initIcons, showToast, bindModalBackdropAndEsc } from '/js/ui.js';
 
 let lessonsCache = [];
@@ -106,8 +106,8 @@ export async function loadTeacherLessons(user) {
               ${resHref ? `<a href="${escapeHtml(resHref)}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 hover:underline flex items-center gap-1"><i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF</a>` : ''}
             </div>
             <div class="flex items-center gap-1.5">
-              <button class="edit-les-btn px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold" data-id="${escapeHtml(les.id)}">Edit</button>
-              <button class="del-les-btn px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold" data-id="${escapeHtml(les.id)}">Delete</button>
+              <button class="edit-les-btn min-h-[36px] px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold" data-id="${escapeHtml(les.id)}">Edit</button>
+              <button class="del-les-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold" data-id="${escapeHtml(les.id)}">Delete</button>
             </div>
           </div>
         </article>
@@ -166,13 +166,16 @@ export async function loadTeacherNotes(user) {
             ${n.chapter ? `<p class="text-[11px] font-semibold text-[var(--md-primary)]">${escapeHtml(n.chapter)}</p>` : ''}
             ${n.description ? `<p class="text-xs text-[var(--md-on-surface-variant)] line-clamp-2">${escapeHtml(n.description)}</p>` : ''}
           </div>
-          <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+          <div class="pt-2.5 border-t border-[var(--md-outline)] flex items-center justify-between text-[11px] gap-2 flex-wrap">
             ${isDrive && driveHref
-              ? `<a href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-700 hover:underline">Open Drive</a>`
-              : `<button type="button" class="download-tnote-btn font-bold text-[var(--md-primary)] hover:underline" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Download File</button>`}
+              ? `<a href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-700 hover:underline py-1.5">Open Drive</a>`
+              : `<div class="flex items-center gap-2">
+                   <button type="button" class="preview-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-file-type="${escapeHtml(n.file_type || 'application/pdf')}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Preview</button>
+                   <button type="button" class="download-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] font-bold" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-file-type="${escapeHtml(n.file_type || 'application/pdf')}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Download</button>
+                 </div>`}
             <div class="flex items-center gap-1.5">
-              <button type="button" class="edit-tnote-btn px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 font-bold" data-id="${escapeHtml(n.id)}">Edit</button>
-              <button type="button" class="del-tnote-btn px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" data-id="${escapeHtml(n.id)}">Delete</button>
+              <button type="button" class="edit-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 font-bold" data-id="${escapeHtml(n.id)}">Edit</button>
+              <button type="button" class="del-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" data-id="${escapeHtml(n.id)}">Delete</button>
             </div>
           </div>
         </article>
@@ -186,38 +189,55 @@ export async function loadTeacherNotes(user) {
       });
     });
 
+    listEl.querySelectorAll('.preview-tnote-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        const origText = btn.textContent;
+        const previewWin = window.open('about:blank', '_blank');
+        try { if (previewWin) previewWin.opener = null; } catch { /* ignore */ }
+        try {
+          btn.disabled = true;
+          btn.textContent = 'Opening...';
+          const { blob, fileName } = await fetchNoteBlob({
+            noteId: btn.dataset.id,
+            token: getToken(),
+            isEncrypted: btn.dataset.encrypted === '1',
+            fallbackTitle: btn.dataset.title || 'note',
+            fallbackType: btn.dataset.fileType || 'application/pdf',
+            download: false,
+          });
+          await openBlobPreview(blob, {
+            title: btn.dataset.title || 'Study Note',
+            fileName,
+            mimeType: blob.type || btn.dataset.fileType || 'application/pdf',
+            previewWin,
+          });
+        } catch (err) {
+          try { if (previewWin && !previewWin.closed) previewWin.close(); } catch { /* ignore */ }
+          showToast(err.message || 'Preview failed', 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      });
+    });
+
     listEl.querySelectorAll('.download-tnote-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
         const origText = btn.textContent;
         try {
           btn.disabled = true;
           btn.textContent = 'Downloading...';
-          if (btn.dataset.encrypted === '1') {
-            const { blob, fileName } = await fetchAndDecryptBlob({
-              accessEndpoint: `/api/notes/${encodeURIComponent(btn.dataset.id)}/access`,
-              fileEndpoint: `/api/notes/${encodeURIComponent(btn.dataset.id)}/file`,
-              token: getToken(),
-              fallbackName: `${btn.dataset.title || 'note'}.pdf`,
-            });
-            triggerBlobDownload(blob, fileName);
-          } else {
-            const res = await fetch(`/api/notes/${encodeURIComponent(btn.dataset.id)}/file`, {
-              headers: { 'Authorization': `Bearer ${getToken()}` }
-            });
-            if (!res.ok) throw new Error(`Download failed (${res.status})`);
-            const blob = await res.blob();
-            const cd = res.headers.get('Content-Disposition') || '';
-            const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
-            const asciiMatch = cd.match(/filename="([^"]+)"/i);
-            const ext = (blob.type || '').includes('image') ? (blob.type.includes('png') ? 'png' : 'jpg') : 'pdf';
-            let cleanName = `${(btn.dataset.title || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
-            if (utf8Match && utf8Match[1]) {
-              try { cleanName = decodeURIComponent(utf8Match[1]); } catch { /* fallback */ }
-            } else if (asciiMatch && asciiMatch[1]) {
-              cleanName = asciiMatch[1];
-            }
-            triggerBlobDownload(blob, cleanName);
-          }
+          const { blob, fileName } = await fetchNoteBlob({
+            noteId: btn.dataset.id,
+            token: getToken(),
+            isEncrypted: btn.dataset.encrypted === '1',
+            fallbackTitle: btn.dataset.title || 'note',
+            fallbackType: btn.dataset.fileType || 'application/pdf',
+            download: true,
+          });
+          triggerBlobDownload(blob, fileName);
           showToast('Note downloaded!', 'success');
         } catch (err) {
           showToast(err.message || 'Download failed', 'error');

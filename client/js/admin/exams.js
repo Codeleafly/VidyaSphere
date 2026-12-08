@@ -86,11 +86,11 @@ export async function loadExamsAdmin() {
           </div>
 
           <div class="flex items-center gap-2 w-full sm:w-auto shrink-0 border-t sm:border-t-0 pt-2.5 sm:pt-0">
-            <button class="edit-exam-btn flex-1 sm:flex-none m3-btn-tonal px-3.5 py-1.5 text-xs flex items-center justify-center gap-1"
+            <button class="edit-exam-btn flex-1 sm:flex-none m3-btn-tonal m3-btn-compact px-4 py-2 text-xs flex items-center justify-center gap-1"
               data-id="${escapeHtml(ex.id)}">
               <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit
             </button>
-            <button class="delete-exam-btn flex-1 sm:flex-none px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center gap-1 transition"
+            <button class="delete-exam-btn flex-1 sm:flex-none min-h-[38px] px-4 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center justify-center gap-1 transition"
               data-id="${escapeHtml(ex.id)}" data-title="${escapeHtml(ex.title)}">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
             </button>
