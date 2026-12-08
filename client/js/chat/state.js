@@ -128,7 +128,7 @@ export function renderReactionsHtml(msg) {
         return `
           <button type="button" class="react-chip-btn inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
             reacted
-              ? 'bg-[var(--md-secondary-container)] border-[var(--md-primary)]/40 text-[var(--md-on-secondary-container)]'
+              ? 'bg-[var(--md-secondary-container)] border-[var(--md-primary)] text-[var(--md-on-secondary-container)]'
               : 'bg-white border-[var(--md-outline)] text-slate-700 hover:bg-[var(--md-surface-container)]'
           }" data-msg-id="${escapeHtml(msg.id)}" data-emoji="${escapeHtml(emoji)}">
             <span>${escapeHtml(emoji)}</span>
@@ -164,30 +164,38 @@ export function renderMessageHtml(msg) {
 
   let attachmentHtml = '';
   if (hasAttachment && attachmentName) {
-    const isPdf = (attachmentType || '').includes('pdf') || attachmentName.toLowerCase().endsWith('.pdf');
-    const isImg = (attachmentType || '').includes('image');
+    const lowerName = attachmentName.toLowerCase();
+    const lowerType = (attachmentType || '').toLowerCase();
+    const isPdf = lowerType.includes('pdf') || lowerName.endsWith('.pdf');
+    const isImg = lowerType.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(lowerName);
+    const isText = lowerType.startsWith('text/') || lowerType === 'application/json' || /\.(txt|csv|md|json|log)$/.test(lowerName);
     const icon = isPdf ? 'file-text' : (isImg ? 'image' : 'file');
 
     attachmentHtml = `
       <div class="mt-2 p-2.5 rounded-2xl ${isMe ? 'bg-white/15 text-white border-white/25' : 'bg-[var(--md-surface-container)] text-[var(--md-on-surface)] border-[var(--md-outline)]'} border space-y-2">
-        <div class="flex items-center justify-between gap-2.5">
-          <div class="flex items-center gap-2 overflow-hidden">
-            <div class="w-8 h-8 rounded-xl ${isMe ? 'bg-white/20 text-white' : 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'} flex items-center justify-center shrink-0">
+        <div class="flex items-center justify-between gap-2.5 flex-wrap">
+          <div class="flex items-center gap-2 overflow-hidden min-w-0">
+            <div class="w-9 h-9 rounded-xl ${isMe ? 'bg-white/20 text-white' : 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'} flex items-center justify-center shrink-0">
               <i data-lucide="${icon}" class="w-4 h-4"></i>
             </div>
-            <div class="overflow-hidden">
-              <div class="font-bold text-[11px] truncate max-w-[140px] sm:max-w-[200px]" title="${escapeHtml(attachmentName)}">${escapeHtml(attachmentName)}</div>
+            <div class="overflow-hidden min-w-0">
+              <div class="font-bold text-[11px] truncate max-w-[150px] sm:max-w-[210px]" title="${escapeHtml(attachmentName)}">${escapeHtml(attachmentName)}</div>
               <div class="text-[9px] opacity-80 tabular-nums">${formatFileSize(attachmentSize)} • VidyaSphere Cloud</div>
             </div>
           </div>
-          <div class="flex items-center gap-1 shrink-0">
+          <div class="flex items-center gap-1.5 shrink-0">
             ${isImg ? `
-              <button type="button" class="preview-image-btn px-2 py-1 rounded-full ${isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white hover:bg-slate-100 text-[var(--md-primary)] border border-[var(--md-outline)]'} font-bold text-[10px] transition"
-                data-msg-id="${escapeHtml(msg.id)}">
+              <button type="button" class="preview-image-btn min-h-[34px] px-2.5 py-1 rounded-full ${isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white hover:bg-slate-100 text-[var(--md-primary)] border border-[var(--md-outline)]'} font-bold text-[10px] transition"
+                data-msg-id="${escapeHtml(msg.id)}" data-filename="${escapeHtml(attachmentName)}" data-filetype="${escapeHtml(attachmentType)}">
                 Preview
               </button>
-            ` : ''}
-            <button type="button" class="download-attachment-btn px-2.5 py-1 rounded-full ${
+            ` : ((isPdf || isText) ? `
+              <button type="button" class="preview-file-btn min-h-[34px] px-2.5 py-1 rounded-full ${isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white hover:bg-slate-100 text-[var(--md-primary)] border border-[var(--md-outline)]'} font-bold text-[10px] transition"
+                data-msg-id="${escapeHtml(msg.id)}" data-filename="${escapeHtml(attachmentName)}" data-filetype="${escapeHtml(attachmentType)}">
+                Preview
+              </button>
+            ` : '')}
+            <button type="button" class="download-attachment-btn min-h-[34px] px-3 py-1 rounded-full ${
               isMe ? 'bg-white text-[var(--md-primary)] hover:bg-slate-100' : 'bg-[var(--md-primary)] text-[var(--md-on-primary)] hover:brightness-95'
             } font-bold text-[10px] flex items-center gap-1 shrink-0 transition"
               data-msg-id="${escapeHtml(msg.id)}" data-filename="${escapeHtml(attachmentName)}">
@@ -196,7 +204,7 @@ export function renderMessageHtml(msg) {
             </button>
           </div>
         </div>
-        <div class="img-preview-slot hidden rounded-xl overflow-hidden"></div>
+        <div class="img-preview-slot hidden rounded-xl overflow-hidden space-y-1.5"></div>
       </div>
     `;
   }
@@ -226,7 +234,7 @@ export function renderMessageHtml(msg) {
 
   const actionsHtml = !String(msg.id).startsWith('temp_') ? `
     <div class="flex items-center gap-2 mt-1 opacity-85 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 text-[10px] transition flex-wrap">
-      <div class="inline-flex items-center gap-0.5 bg-white border border-[var(--md-outline)] rounded-full px-1.5 py-0.5 shadow-2xs">
+      <div class="inline-flex items-center gap-0.5 bg-white border border-[var(--md-outline)] rounded-full px-1.5 py-0.5 shadow-sm">
         ${QUICK_REACTION_EMOJIS.map(em => `
           <button type="button" class="react-chip-btn px-1 hover:scale-125 transition" data-msg-id="${escapeHtml(msg.id)}" data-emoji="${em}" title="React ${em}">${em}</button>
         `).join('')}
@@ -278,10 +286,10 @@ export function renderMessageHtml(msg) {
         <span class="text-[10px] text-slate-400 tabular-nums">${formatDateTime(createdAt)}</span>
         ${isEdited ? '<span class="text-[10px] text-slate-400 italic">(edited)</span>' : ''}
       </div>
-      <div class="max-w-[88%] sm:max-w-md px-3.5 py-2.5 rounded-[22px] text-xs sm:text-[13px] leading-relaxed ${
+      <div class="max-w-[88%] sm:max-w-md min-w-0 break-words px-3.5 py-2.5 rounded-[22px] text-xs sm:text-[13px] leading-relaxed ${
         isMe
           ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)] rounded-tr-md shadow-sm'
-          : 'bg-white border border-[var(--md-outline)] text-[var(--md-on-surface)] rounded-tl-md shadow-2xs'
+          : 'bg-white border border-[var(--md-outline)] text-[var(--md-on-surface)] rounded-tl-md shadow-sm'
       }">
         ${replyHtml}
         <div>${renderMarkdownSafe(msg.content)}</div>

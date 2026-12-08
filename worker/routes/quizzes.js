@@ -8,6 +8,7 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { sanitizeProfileRow } from '../utils/teacherScope.js';
+import { broadcastNotificationEvent } from './chat/ws.js';
 
 function sanitizeQuizQuestions(rawQuestions) {
   if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
@@ -152,6 +153,19 @@ export async function handleQuizzesRoutes(request, env, path, method) {
         JSON.stringify(check.questions),
         isPublished ? 1 : 0
       ).run();
+
+      if (isPublished) {
+        broadcastNotificationEvent({
+          id: `notif_${id}`,
+          category: 'quiz',
+          title: `New MCQ Quiz: ${cleanTitle}`,
+          body: `${cleanSubject} • ${cleanClass} (${check.questions.length} questions)`,
+          url: '/dashboard/lessons.html?tab=quizzes',
+          targetClass: cleanClass,
+          actorId: auth.user.id,
+          createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        }, { targetClass: cleanClass, excludeUserId: auth.user.id });
+      }
 
       return successResponse({ id, questionCount: check.questions.length }, 'MCQ Quiz published!', 201);
     } catch (err) {

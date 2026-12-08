@@ -9,6 +9,7 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { canTeacherManageClass } from '../utils/teacherScope.js';
+import { broadcastNotificationEvent } from './chat/ws.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 3600 * 1000;
 
@@ -74,6 +75,17 @@ export async function handleAnnouncementRoutes(request, env, path, method) {
            VALUES (?, 'ANNOUNCEMENT_CREATED', ?, ?)`
         ).bind(generateId('log', 8), auth.user.id, `Published notice "${title.trim()}" for ${targetClass} (auto-expires ${expiresAt})`),
       ]);
+
+      broadcastNotificationEvent({
+        id: `notif_${id}`,
+        category: 'announcement',
+        title: `New Notice: ${title.trim()}`,
+        body: content.trim().slice(0, 120),
+        url: '/dashboard/index.html',
+        targetClass,
+        actorId: auth.user.id,
+        createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      }, { targetClass, excludeUserId: auth.user.id });
 
       return successResponse({ id, expiresAt }, 'Announcement published (auto-deletes after 30 days)', 201);
     } catch (err) {

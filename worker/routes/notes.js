@@ -17,6 +17,7 @@ import {
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { getTeacherAllowedClasses, canTeacherManageClass } from '../utils/teacherScope.js';
+import { broadcastNotificationEvent } from './chat/ws.js';
 
 function getNotesClassScope(user) {
   if (!user) return { unrestricted: false, classes: [] };
@@ -316,6 +317,17 @@ export async function handleNotesRoutes(request, env, path, method) {
         }
       }
 
+      broadcastNotificationEvent({
+        id: `notif_${noteId}`,
+        category: 'note',
+        title: `New Study Note: ${title.trim()}`,
+        body: `${subject.trim()} • ${className.trim()}${chapter ? ' • ' + chapter.trim() : ''}`,
+        url: '/dashboard/notes.html',
+        targetClass: className.trim(),
+        actorId: auth.user.id,
+        createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      }, { targetClass: className.trim(), excludeUserId: auth.user.id });
+
       return successResponse({
         id: noteId,
         title,
@@ -341,7 +353,7 @@ export async function handleNotesRoutes(request, env, path, method) {
 
     const noteId = path.split('/')[3];
     const note = await env.DB.prepare(
-      `SELECT id, title, class_name, note_type, drive_url, file_type, file_size, is_encrypted, enc_key, enc_iv, storage_state, release_asset_url
+      `SELECT id, title, class_name, note_type, drive_url, r2_key, file_type, file_size, is_encrypted, enc_key, enc_iv, storage_state, release_asset_url
        FROM notes
        WHERE id = ? AND moderation_status = 'approved'
          AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`
@@ -403,6 +415,15 @@ export async function handleNotesRoutes(request, env, path, method) {
 
     const ext = extensionForMime(note.file_type, note.r2_key || '');
     const rawDownloadName = `${String(note.title || 'note').replace(/[\\/]/g, '_').trim() || 'note'}.${ext}`;
+    const reqUrl = new URL(request.url);
+    const forceDownload = reqUrl.searchParams.get('download') === '1' ||
+      reqUrl.searchParams.get('download') === 'true' ||
+      reqUrl.searchParams.get('disposition') === 'attachment';
+    const noteDisposition = forceDownload ? 'attachment' : 'inline';
+    const rawMime = String(note.file_type || 'application/pdf');
+    const safeMime = /^(text\/html|application\/xhtml\+xml)/i.test(rawMime)
+      ? 'text/plain; charset=utf-8'
+      : rawMime;
 
     // Phase 7: Encrypted notes serve raw ciphertext (.enc) from GitHub Release or D1 staging
     if (note.is_encrypted === 1) {
@@ -458,8 +479,9 @@ export async function handleNotesRoutes(request, env, path, method) {
           if (isGzAsset && typeof DecompressionStream !== 'undefined') {
             return new Response(ghRes.body.pipeThrough(new DecompressionStream('gzip')), {
               headers: {
-                'Content-Type': note.file_type || 'application/pdf',
-                'Content-Disposition': buildContentDisposition('inline', rawDownloadName),
+                'Content-Type': safeMime,
+                'Content-Disposition': buildContentDisposition(noteDisposition, rawDownloadName),
+                'X-Content-Type-Options': 'nosniff',
                 'X-VS-Storage-State': 'github_release',
                 ...corsHeaders(),
               },
@@ -470,8 +492,9 @@ export async function handleNotesRoutes(request, env, path, method) {
           const outputBytes = isGzip ? new Uint8Array(await decompressData(rawBuf)) : rawBuf;
           return new Response(outputBytes, {
             headers: {
-              'Content-Type': note.file_type || 'application/pdf',
-              'Content-Disposition': buildContentDisposition('inline', rawDownloadName),
+              'Content-Type': safeMime,
+              'Content-Disposition': buildContentDisposition(noteDisposition, rawDownloadName),
+              'X-Content-Type-Options': 'nosniff',
               'X-VS-Storage-State': 'github_release',
               ...corsHeaders(),
             },
@@ -493,8 +516,9 @@ export async function handleNotesRoutes(request, env, path, method) {
 
         return new Response(outputBytes, {
           headers: {
-            'Content-Type': note.file_type || 'application/pdf',
-            'Content-Disposition': buildContentDisposition('inline', rawDownloadName),
+            'Content-Type': safeMime,
+            'Content-Disposition': buildContentDisposition(noteDisposition, rawDownloadName),
+            'X-Content-Type-Options': 'nosniff',
             ...corsHeaders(),
           },
         });
@@ -509,7 +533,7 @@ export async function handleNotesRoutes(request, env, path, method) {
         const headers = new Headers();
         object.writeHttpMetadata(headers);
         headers.set('etag', object.httpEtag);
-        headers.set('Content-Disposition', buildContentDisposition('inline', rawDownloadName));
+        headers.set('Content-Disposition', buildContentDisposition(noteDisposition, rawDownloadName));
         Object.entries(corsHeaders()).forEach(([k, v]) => headers.set(k, v));
         return new Response(object.body, { headers });
       }
@@ -527,7 +551,7 @@ export async function handleNotesRoutes(request, env, path, method) {
     return new Response(sampleContent, {
       headers: {
         'Content-Type': 'text/plain; charset=utf-8',
-        'Content-Disposition': buildContentDisposition('attachment', `${note.title || 'note'}.txt`),
+        'Content-Disposition': buildContentDisposition(noteDisposition, `${note.title || 'note'}.txt`),
         ...corsHeaders(),
       },
     });

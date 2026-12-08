@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>School Polls &amp; Elections | VidyaSphere</title>
   <meta name="description" content="Vote securely in school elections, classroom surveys, and campus feedback polls with live atomic vote tallies on VidyaSphere.">
   <meta name="robots" content="noindex, nofollow">
@@ -20,42 +20,42 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="stylesheet" href="/css/custom.css">
 </head>
-<body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row pb-20 md:pb-0 w-full">
+<body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row vs-safe-pb w-full">
 
-  <main class="flex-1 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
+  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
     <div class="m3-tonal-box p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
       <div>
         <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">School Polls &amp; Elections</h1>
         <p class="text-xs text-[var(--md-on-surface-variant)]">Duplicate-proof student voting, council elections &amp; survey topics</p>
       </div>
       <button id="open-create-poll-btn"
-        class="m3-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs flex items-center justify-center gap-2">
+        class="m3-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs flex items-center justify-center gap-2 shrink-0">
         <i data-lucide="plus" class="w-4 h-4"></i> Create Poll
       </button>
     </div>
 
     <div id="polls-container" class="space-y-4 w-full">
-      <div class="m3-card p-8 text-center text-slate-400 text-xs">Loading polls...</div>
+      <div class="m3-card p-5 space-y-3"><div class="vs-skeleton h-5 w-2/3 rounded-xl"></div><div class="vs-skeleton h-10 w-full rounded-2xl"></div><div class="vs-skeleton h-10 w-full rounded-2xl"></div></div>
     </div>
   </main>
 
   <!-- Create Poll Modal -->
-  <div id="create-poll-modal" class="m3-modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs hidden items-center justify-center p-4">
-    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-md p-5 space-y-3.5 shadow-2xl overflow-y-auto max-h-[90vh] modal-enter">
+  <div id="create-poll-modal" class="m3-modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-md p-5 space-y-3.5 shadow-2xl overflow-y-auto max-h-[90dvh] modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 class="text-base font-extrabold">Create a School Poll</h3>
-        <button id="close-poll-modal" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-poll-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="poll-form" class="space-y-3">
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Poll Question</label>
-          <input type="text" id="poll-question" required class="m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="e.g. Topic for the next science exhibition?">
+          <input type="text" id="poll-question" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="e.g. Topic for the next science exhibition?">
         </div>
         <div class="space-y-2" id="poll-options-list">
           <div class="flex items-center justify-between">
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Options (Min 2)</label>
-            <button type="button" id="add-poll-option-btn" class="text-[11px] font-bold text-[var(--md-primary)] hover:underline">+ Add Option</button>
+            <button type="button" id="add-poll-option-btn" class="text-[11px] font-bold text-[var(--md-primary)] hover:underline py-1">+ Add Option</button>
           </div>
           <input type="text" class="poll-option-input m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="Option 1" required>
           <input type="text" class="poll-option-input m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="Option 2" required>
@@ -127,7 +127,7 @@
           return `
             <article class="m3-card p-5 sm:p-6 space-y-3.5 w-full break-words">
               <div class="flex items-start justify-between flex-wrap gap-2">
-                <div>
+                <div class="min-w-0">
                   <h3 class="text-base sm:text-lg font-extrabold leading-snug">${escapeHtml(poll.question)}</h3>
                   <p class="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5 flex-wrap tabular-nums">
                     <span>By <strong>${escapeHtml(poll.creatorName || 'School')}</strong></span>
@@ -135,11 +135,11 @@
                     <span>• ${poll.totalVotes} vote${poll.totalVotes === 1 ? '' : 's'}</span>
                   </p>
                 </div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 shrink-0">
                   ${poll.isExpired ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-600">Closed</span>' : ''}
                   ${hasVoted ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">Voted</span>' : ''}
-                  ${canManage && !poll.isExpired ? `<button class="close-poll-btn px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[10px]" data-id="${escapeHtml(poll.id)}">Close</button>` : ''}
-                  ${canManage ? `<button class="del-poll-btn p-1.5 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" data-id="${escapeHtml(poll.id)}" title="Delete Poll"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
+                  ${canManage && !poll.isExpired ? `<button class="close-poll-btn min-h-[34px] px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[10px]" data-id="${escapeHtml(poll.id)}">Close</button>` : ''}
+                  ${canManage ? `<button class="del-poll-btn w-9 h-9 flex items-center justify-center rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" data-id="${escapeHtml(poll.id)}" title="Delete Poll"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
                 </div>
               </div>
 
@@ -147,14 +147,14 @@
                 ${poll.options.map(opt => {
                   const isUserSelection = poll.userVotedOption === opt.index;
                   return `
-                    <div class="relative overflow-hidden rounded-2xl border ${isUserSelection ? 'border-[var(--md-primary)] ring-2 ring-[var(--md-ring)]' : 'border-[var(--md-outline)]'} p-3 transition">
-                      <div class="absolute inset-y-0 left-0 ${isUserSelection ? 'bg-[var(--md-primary-container)]/75' : 'bg-[var(--md-surface-container)]'} transition-all duration-500" style="width: ${opt.percentage}%"></div>
-                      <div class="relative z-10 flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-2.5 overflow-hidden">
+                    <div class="relative overflow-hidden rounded-2xl border ${isUserSelection ? 'border-[var(--md-primary)] ring-2 ring-[var(--md-ring)]' : 'border-[var(--md-outline)]'} p-3 min-h-[46px] flex items-center transition">
+                      <div class="absolute inset-y-0 left-0 ${isUserSelection ? 'bg-[var(--md-primary-container)]' : 'bg-[var(--md-surface-container)]'} transition-all duration-500" style="width: ${opt.percentage}%"></div>
+                      <div class="relative z-10 flex items-center justify-between gap-2 w-full">
+                        <div class="flex items-center gap-2.5 overflow-hidden min-w-0">
                           ${canVote ? `
-                            <button class="vote-action-btn w-5 h-5 rounded-full border-2 border-slate-400 hover:border-[var(--md-primary)] flex items-center justify-center shrink-0 transition"
+                            <button class="vote-action-btn w-6 h-6 rounded-full border-2 border-slate-400 hover:border-[var(--md-primary)] flex items-center justify-center shrink-0 transition"
                               data-poll-id="${escapeHtml(poll.id)}" data-opt-idx="${opt.index}" title="Cast Vote">
-                              <span class="w-2.5 h-2.5 rounded-full bg-[var(--md-primary)] opacity-0 hover:opacity-100"></span>
+                              <span class="w-3 h-3 rounded-full bg-[var(--md-primary)] opacity-0 hover:opacity-100"></span>
                             </button>
                           ` : (isUserSelection ? '<i data-lucide="check-circle" class="w-4 h-4 text-[var(--md-primary)] shrink-0"></i>' : '')}
                           <span class="text-xs sm:text-sm font-bold break-words">${escapeHtml(opt.label)}</span>

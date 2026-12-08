@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Study Notes Library | VidyaSphere Verified Materials</title>
   <meta name="description" content="Browse, search, and download compressed PDFs, teacher-verified study notes, and syllabus Drive links on VidyaSphere.">
   <meta name="robots" content="noindex, nofollow">
@@ -20,15 +20,16 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <link rel="stylesheet" href="/css/custom.css">
 </head>
-<body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row pb-20 md:pb-0 w-full">
+<body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row vs-safe-pb w-full">
 
-  <main class="flex-1 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
+  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
     <div class="m3-tonal-box p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
-      <div>
+      <div class="space-y-1 min-w-0">
+        <span class="px-3 py-1 rounded-full bg-white/85 border border-[var(--md-outline)] text-[10px] font-bold uppercase tracking-wider inline-block">VidyaSphere Cloud Library</span>
         <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Academic Notes &amp; Materials</h1>
-        <p class="text-xs text-[var(--md-on-surface-variant)]">Download Teacher Verified notes, VidyaSphere Cloud PDFs &amp; permanent Drive links</p>
+        <p class="text-xs text-[var(--md-on-surface-variant)]">Preview or download Teacher Verified notes, VidyaSphere Cloud PDFs &amp; permanent Drive links</p>
       </div>
-      <button id="open-upload-btn" class="m3-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs flex items-center justify-center gap-2">
+      <button id="open-upload-btn" class="m3-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs flex items-center justify-center gap-2 shrink-0">
         <i data-lucide="upload" class="w-4 h-4"></i> Upload Material
       </button>
     </div>
@@ -36,11 +37,11 @@
     <div class="m3-card p-3.5 space-y-2.5 w-full">
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         <div class="relative w-full">
-          <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400">
+          <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
             <i data-lucide="search" class="w-4 h-4"></i>
           </span>
           <input type="text" id="note-search"
-            class="m3-input w-full pl-9 pr-3 py-2 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] text-xs sm:text-sm"
+            class="m3-input w-full pl-9 pr-3 py-2 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-xs sm:text-sm"
             placeholder="Search topic, chapter...">
         </div>
         <select id="note-class-filter" class="m3-input w-full px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
@@ -54,8 +55,8 @@
           <option value="downloads">Most Downloaded</option>
         </select>
       </div>
-      <div class="flex items-center justify-between pt-2 border-t border-[var(--md-outline)]">
-        <button type="button" id="verified-only-chip" class="m3-chip px-3.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5">
+      <div class="flex items-center justify-between pt-2 border-t border-[var(--md-outline)] gap-2 flex-wrap">
+        <button type="button" id="verified-only-chip" class="m3-chip m3-btn-compact px-3.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1.5">
           <i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Teacher Verified Only
         </button>
         <span id="notes-count-label" class="text-[11px] font-semibold text-[var(--md-on-surface-variant)] tabular-nums"></span>
@@ -63,27 +64,28 @@
     </div>
 
     <div id="notes-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5 w-full">
-      <div class="col-span-full m3-card p-8 text-center text-slate-400 text-xs">Loading notes repository...</div>
+      <div class="m3-card p-5 space-y-3"><div class="vs-skeleton h-5 w-28 rounded-full"></div><div class="vs-skeleton h-5 w-3/4 rounded-xl"></div><div class="vs-skeleton h-4 w-full rounded-lg"></div></div>
+      <div class="m3-card p-5 space-y-3"><div class="vs-skeleton h-5 w-28 rounded-full"></div><div class="vs-skeleton h-5 w-2/3 rounded-xl"></div><div class="vs-skeleton h-4 w-5/6 rounded-lg"></div></div>
     </div>
   </main>
 
   <!-- Upload Modal (Material 3 Bottom Sheet on Mobile) -->
-  <div id="upload-modal" class="m3-modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs hidden items-center justify-center p-4">
-    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-md p-5 space-y-3.5 shadow-2xl overflow-y-auto max-h-[90vh] modal-enter">
+  <div id="upload-modal" class="m3-modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-md p-5 space-y-3.5 shadow-2xl overflow-y-auto max-h-[90dvh] modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
-      <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+      <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 id="upload-modal-title" class="text-base font-extrabold">Upload Study Material</h3>
-        <button id="close-upload-modal" class="p-1.5 rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-upload-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
       <form id="upload-form" class="space-y-3">
         <input type="hidden" id="up-edit-id" value="">
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Title / Topic</label>
-          <input type="text" id="up-title" required class="m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="e.g. Chapter 4: Carbon Compounds">
+          <input type="text" id="up-title" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="e.g. Chapter 4: Carbon Compounds">
         </div>
 
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Class</label>
             <select id="up-class" required class="m3-input w-full px-2.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs bg-white"></select>
@@ -107,12 +109,12 @@
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Storage Mode</label>
           <div class="grid grid-cols-2 gap-2">
-            <label id="mode-card-drive" class="cursor-pointer border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)] p-2.5 rounded-2xl flex items-center gap-2 transition">
-              <input type="radio" name="note-type-radio" value="drive_link" checked>
+            <label id="mode-card-drive" class="cursor-pointer border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)] p-2.5 min-h-[52px] rounded-2xl flex items-center gap-2 transition">
+              <input type="radio" name="note-type-radio" value="drive_link" checked class="w-4 h-4">
               <span class="text-xs font-bold leading-tight">Google Drive<br><span class="text-[10px] font-normal text-emerald-700">Permanent • Full Session</span></span>
             </label>
-            <label id="mode-card-file" class="cursor-pointer border border-[var(--md-outline)] bg-white p-2.5 rounded-2xl flex items-center gap-2 transition">
-              <input type="radio" name="note-type-radio" value="file">
+            <label id="mode-card-file" class="cursor-pointer border border-[var(--md-outline)] bg-white p-2.5 min-h-[52px] rounded-2xl flex items-center gap-2 transition">
+              <input type="radio" name="note-type-radio" value="file" class="w-4 h-4">
               <span class="text-xs font-bold leading-tight">Direct PDF/Img<br><span id="quota-hint" class="text-[10px] font-normal text-emerald-700">Max 25MB • Full Session</span></span>
             </label>
           </div>
@@ -125,7 +127,7 @@
 
         <div id="direct-file-box" class="hidden">
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Select PDF or Image (Max 25MB)</label>
-          <input type="file" id="up-file" accept="application/pdf,image/*" class="w-full text-xs text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-[var(--md-primary-container)] file:text-[var(--md-on-primary-container)]">
+          <input type="file" id="up-file" accept="application/pdf,image/*" class="w-full text-xs text-slate-500 file:mr-2 file:py-2 file:px-3.5 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-[var(--md-primary-container)] file:text-[var(--md-on-primary-container)]">
           <p id="direct-quota-msg" class="text-[10px] text-emerald-700 font-medium mt-1">Valid for full academic year on VidyaSphere Cloud (max 10/day for students, 20/day for teachers).</p>
         </div>
 
@@ -137,7 +139,7 @@
   <script type="module">
     import { apiRequest } from '/js/api.js';
     import { getToken } from '/js/auth.js';
-    import { fetchAndDecryptBlob, triggerBlobDownload } from '/js/crypto.js';
+    import { fetchNoteBlob, openBlobPreview, triggerBlobDownload } from '/js/crypto.js';
     import { initDashboardShell } from '/js/layout.js';
     import { CLASS_LIST, SUBJECT_LIST, escapeHtml, safeUrl, formatDate, formatFileSize, renderRoleBadgeHtml, showToast, initIcons, bindModalBackdropAndEsc } from '/js/ui.js';
 
@@ -197,8 +199,8 @@
     function setNoteModeUi(isDrive) {
       driveBox.classList.toggle('hidden', !isDrive);
       fileBox.classList.toggle('hidden', isDrive);
-      cardDrive.className = `cursor-pointer ${isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
-      cardFile.className = `cursor-pointer ${!isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 rounded-2xl flex items-center gap-2 transition`;
+      cardDrive.className = `cursor-pointer ${isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 min-h-[52px] rounded-2xl flex items-center gap-2 transition`;
+      cardFile.className = `cursor-pointer ${!isDrive ? 'border-2 border-[var(--md-primary)] bg-[var(--md-surface-container)]' : 'border border-[var(--md-outline)] bg-white'} p-2.5 min-h-[52px] rounded-2xl flex items-center gap-2 transition`;
       const r = document.querySelector(`input[name="note-type-radio"][value="${isDrive ? 'drive_link' : 'file'}"]`);
       if (r) r.checked = true;
     }
@@ -273,36 +275,44 @@
                 <p class="text-xs text-[var(--md-on-surface-variant)] line-clamp-2">${escapeHtml(note.description || 'No description provided')}</p>
               </div>
 
-              <div class="pt-3 border-t border-[var(--md-outline)] flex items-center justify-between text-xs gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5 text-slate-500 text-[11px] truncate tabular-nums">
-                  <span class="font-bold text-slate-700">${escapeHtml(note.class_name)}</span>
-                  <span>•</span>
-                  <span class="flex items-center gap-0.5"><i data-lucide="eye" class="w-3 h-3"></i> ${note.download_count}</span>
-                  ${note.uploader_name ? `<span>•</span><span class="truncate max-w-[110px]">By ${escapeHtml(note.uploader_name)}</span>` : ''}
-                  ${renderRoleBadgeHtml(note.uploader_role, note.uploader_teacher_type, note.uploader_is_root_admin === 1)}
+              <div class="pt-3 border-t border-[var(--md-outline)] space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5 text-slate-500 text-[11px] truncate tabular-nums min-w-0">
+                    <span class="font-bold text-slate-700 shrink-0">${escapeHtml(note.class_name)}</span>
+                    <span>•</span>
+                    <span class="flex items-center gap-0.5 shrink-0"><i data-lucide="eye" class="w-3 h-3"></i> ${note.download_count}</span>
+                    ${note.uploader_name ? `<span>•</span><span class="truncate">By ${escapeHtml(note.uploader_name)}</span>` : ''}
+                    ${renderRoleBadgeHtml(note.uploader_role, note.uploader_teacher_type, note.uploader_is_root_admin === 1)}
+                  </div>
+                  <div class="flex items-center gap-0.5 shrink-0">
+                    <button data-note-id="${escapeHtml(note.id)}" class="report-note-btn w-9 h-9 flex items-center justify-center text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-full transition" title="Report inaccurate note">
+                      <i data-lucide="flag" class="w-3.5 h-3.5"></i>
+                    </button>
+                    ${canDelete ? `
+                      <button data-note-id="${escapeHtml(note.id)}" class="edit-note-btn w-9 h-9 flex items-center justify-center text-slate-400 hover:text-[var(--md-primary)] hover:bg-slate-100 rounded-full transition" title="Edit Note">
+                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                      </button>
+                      <button data-note-id="${escapeHtml(note.id)}" data-note-title="${escapeHtml(note.title)}" class="delete-note-btn w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition" title="Delete Note">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      </button>
+                    ` : ''}
+                  </div>
                 </div>
 
-                <div class="flex items-center gap-1 shrink-0">
-                  <button data-note-id="${escapeHtml(note.id)}" class="report-note-btn p-1.5 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded-full transition" title="Report inaccurate note">
-                    <i data-lucide="flag" class="w-3.5 h-3.5"></i>
-                  </button>
-                  ${canDelete ? `
-                    <button data-note-id="${escapeHtml(note.id)}" class="edit-note-btn p-1.5 text-slate-400 hover:text-[var(--md-primary)] hover:bg-slate-100 rounded-full transition" title="Edit Note">
-                      <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
-                    </button>
-                    <button data-note-id="${escapeHtml(note.id)}" data-note-title="${escapeHtml(note.title)}" class="delete-note-btn p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition" title="Delete Note">
-                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                    </button>
-                  ` : ''}
+                <div class="flex items-center gap-2 flex-wrap">
                   ${isDrive && driveHref ? `
                     <a href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer"
-                      class="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 transition">
-                      <i data-lucide="external-link" class="w-3 h-3"></i> Open Drive
+                      class="m3-btn-primary m3-btn-compact flex-1 sm:flex-none px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs flex items-center justify-center gap-1.5">
+                      <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Open Drive
                     </a>
                   ` : `
-                    <button type="button" data-note-id="${escapeHtml(note.id)}" data-note-title="${escapeHtml(note.title)}" data-encrypted="${note.is_encrypted === 1 ? '1' : '0'}"
-                      class="download-note-btn m3-btn-primary px-3.5 py-1.5 text-xs flex items-center gap-1">
-                      <i data-lucide="arrow-down-to-line" class="w-3 h-3"></i> Download
+                    <button type="button" data-note-id="${escapeHtml(note.id)}" data-note-title="${escapeHtml(note.title)}" data-file-type="${escapeHtml(note.file_type || 'application/pdf')}" data-encrypted="${note.is_encrypted === 1 ? '1' : '0'}"
+                      class="preview-note-btn m3-btn-tonal m3-btn-compact flex-1 sm:flex-none px-4 py-2 text-xs flex items-center justify-center gap-1.5">
+                      <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Preview
+                    </button>
+                    <button type="button" data-note-id="${escapeHtml(note.id)}" data-note-title="${escapeHtml(note.title)}" data-file-type="${escapeHtml(note.file_type || 'application/pdf')}" data-encrypted="${note.is_encrypted === 1 ? '1' : '0'}"
+                      class="download-note-btn m3-btn-primary m3-btn-compact flex-1 sm:flex-none px-4 py-2 text-xs flex items-center justify-center gap-1.5">
+                      <i data-lucide="arrow-down-to-line" class="w-3.5 h-3.5"></i> Download
                     </button>
                   `}
                 </div>
@@ -329,42 +339,64 @@
           });
         });
 
+        grid.querySelectorAll('.preview-note-btn').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+            const noteId = btn.dataset.noteId;
+            const noteTitle = btn.dataset.noteTitle || 'Study Note';
+            const fallbackType = btn.dataset.fileType || 'application/pdf';
+            const isEncrypted = btn.dataset.encrypted === '1';
+            const origHtml = btn.innerHTML;
+            const previewWin = window.open('about:blank', '_blank');
+            try { if (previewWin) previewWin.opener = null; } catch { /* ignore */ }
+            try {
+              btn.disabled = true;
+              btn.textContent = 'Opening...';
+              const { blob, fileName } = await fetchNoteBlob({
+                noteId,
+                token: getToken(),
+                isEncrypted,
+                fallbackTitle: noteTitle,
+                fallbackType,
+                download: false,
+              });
+              await openBlobPreview(blob, {
+                title: noteTitle,
+                fileName,
+                mimeType: blob.type || fallbackType,
+                previewWin,
+              });
+            } catch (err) {
+              try { if (previewWin && !previewWin.closed) previewWin.close(); } catch { /* ignore */ }
+              showToast(err.message || 'Preview failed', 'error');
+            } finally {
+              btn.disabled = false;
+              btn.innerHTML = origHtml;
+              initIcons();
+            }
+          });
+        });
+
         grid.querySelectorAll('.download-note-btn').forEach(btn => {
           btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
             const noteId = btn.dataset.noteId;
+            const noteTitle = btn.dataset.noteTitle || 'note';
+            const fallbackType = btn.dataset.fileType || 'application/pdf';
+            const isEncrypted = btn.dataset.encrypted === '1';
             const origHtml = btn.innerHTML;
             try {
               btn.disabled = true;
               btn.textContent = 'Downloading...';
-              if (btn.dataset.encrypted === '1') {
-                const { blob, fileName } = await fetchAndDecryptBlob({
-                  accessEndpoint: `/api/notes/${encodeURIComponent(noteId)}/access`,
-                  fileEndpoint: `/api/notes/${encodeURIComponent(noteId)}/file`,
-                  token: getToken(),
-                  fallbackName: `${btn.dataset.noteTitle || 'note'}.pdf`,
-                });
-                triggerBlobDownload(blob, fileName);
-              } else {
-                const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}/file`, {
-                  headers: { 'Authorization': `Bearer ${getToken()}` }
-                });
-                if (!res.ok) {
-                  const err = await res.json().catch(() => ({}));
-                  throw new Error(err.error || `Download failed (${res.status})`);
-                }
-                const blob = await res.blob();
-                const cd = res.headers.get('Content-Disposition') || '';
-                const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
-                const asciiMatch = cd.match(/filename="([^"]+)"/i);
-                const ext = (blob.type || '').includes('image') ? (blob.type.includes('png') ? 'png' : 'jpg') : 'pdf';
-                let cleanName = `${(btn.dataset.noteTitle || 'note').replace(/[^a-zA-Z0-9._-]/g, '_')}.${ext}`;
-                if (utf8Match && utf8Match[1]) {
-                  try { cleanName = decodeURIComponent(utf8Match[1]); } catch { /* fallback */ }
-                } else if (asciiMatch && asciiMatch[1]) {
-                  cleanName = asciiMatch[1];
-                }
-                triggerBlobDownload(blob, cleanName);
-              }
+              const { blob, fileName } = await fetchNoteBlob({
+                noteId,
+                token: getToken(),
+                isEncrypted,
+                fallbackTitle: noteTitle,
+                fallbackType,
+                download: true,
+              });
+              triggerBlobDownload(blob, fileName);
               showToast('Note downloaded successfully!', 'success');
             } catch (err) {
               showToast(err.message || 'Download failed', 'error');
@@ -462,7 +494,6 @@
             submitBtn.textContent = editId ? 'Saving...' : 'Uploading...';
             res = await apiRequest(endpoint, { method, body: formData });
           } else {
-            // Metadata-only edit (no file replacement)
             res = await apiRequest(endpoint, {
               method,
               body: { title, className, subject, chapter, description, noteType: 'file' },

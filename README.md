@@ -38,11 +38,16 @@
 6. **💬 Permanent Realtime Chat, DMs & Study Groups**
    - Built on Cloudflare `WebSocketPair` with incremental polling fallback, quote replies, emoji reactions, pinning, and message search.
    - **Permanent Chat History:** No 7-day message deletion. Messages and audit logs stage briefly in D1 and are archived as encrypted `.enc.txt` files (`VIDYASPHERE-ENC-V1`) inside the storage repository (`chat/` and `audit/`), while `chat_attachment_index` preserves archived attachment downloads permanently.
-   - **Encrypted 25MB Chat Attachments:** Compressed (`gzip`) and encrypted in-browser (`AES-256-GCM`) -> staged in 60KB D1 chunks (`d1_pending`) -> migrated to 7-day rolling Releases (`chat_<id>.enc`).
+   - **Encrypted 25MB Chat Attachments & New-Tab Preview:** Compressed (`gzip`) and encrypted in-browser (`AES-256-GCM`) -> staged in 60KB D1 chunks (`d1_pending`) -> migrated to 7-day rolling Releases (`chat_<id>.enc`). Supported attachments (images, PDFs, text/JSON/CSV/Markdown) offer in-memory **Preview** (new tab or inline fallback modal) alongside **Get** download.
    - **Consent-First Privacy:** Strict 1-on-1 DM approval, Teacher DM privacy toggle, and private study group membership.
 
-7. **🧑‍🏫 Teacher Studio (`/teacher/index.html`) & Material You UI**
-   - Mobile-first Material You (M3) interface with dynamic accent themes.
+7. **🔔 Realtime Notification Engine & Center**
+   - **Zero-Write Aggregated Feed:** `GET /api/notifications/feed` aggregates class-scoped and role-scoped updates across notices, exams/unit tests, homework, lessons, quizzes, notes, Q&A answers, and chat messages (with `?since=` incremental sync).
+   - **Live WebSocket & Browser Alerts:** Routes broadcast instant `notification` events over `WebSocketPair` (shared socket on `chat.html`, visibility-gated socket + 55s fallback polling on other portals), powering the **Notification Bell**, **Notification Center Drawer**, **Enable Live Alerts** browser permission prompt, and toast/chime alerts across Student, Teacher Studio, and Admin portals.
+
+8. **🧑‍🏫 Teacher Studio (`/teacher/index.html`) & Next-Era Mobile-First Material You UI**
+   - Mobile-first Material You (M3) + frosted-glass interface across all 17 HTML pages with `viewport-fit=cover`, safe-area bottom nav/sheets (`.vs-safe-pb`, `.vs-bottom-nav`, `.vs-safe-sheet-pb`), bottom-sheet modals, skeleton loaders, dynamic accent themes, and **zero external font CDNs** (native system fonts only).
+   - **Non-Download Note Preview:** Study notes default to `inline` disposition for instant **Preview** in a new tab (`?download=1` for explicit **Download**).
    - Chapter lessons (click-to-load YouTube Unlisted embeds & Drive PDFs), 5-minute auto-graded MCQ quizzes (anti-cheat answer stripping), daily homework feed, Class Teacher approvals, and unit tests.
 
 ---
@@ -74,7 +79,7 @@ Open your browser at `http://localhost:8787` (or `http://<phone-ip>:8787` on you
 ```bash
 node test.js
 ```
-Runs 81+ automated end-to-end integration verification modules in-memory.
+Runs 92 automated end-to-end integration verification modules in-memory.
 
 ---
 

@@ -6,6 +6,7 @@
 import { errorResponse, successResponse } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
+import { broadcastNotificationEvent } from './chat/ws.js';
 
 export async function handleQARoutes(request, env, path, method) {
   // GET /api/qa/questions - List questions with answer count, search & class/subject filters
@@ -145,7 +146,7 @@ export async function handleQARoutes(request, env, path, method) {
         return errorResponse('Answer text cannot be empty');
       }
 
-      const questionExists = await env.DB.prepare(`SELECT id FROM questions WHERE id = ?`).bind(questionId).first();
+      const questionExists = await env.DB.prepare(`SELECT id, title, class_name, subject, author_id FROM questions WHERE id = ?`).bind(questionId).first();
       if (!questionExists) {
         return errorResponse('Question not found', 404);
       }
@@ -156,6 +157,17 @@ export async function handleQARoutes(request, env, path, method) {
         `INSERT INTO answers (id, question_id, author_id, answer_text, is_accepted, is_faculty_endorsed)
          VALUES (?, ?, ?, ?, 0, 0)`
       ).bind(answerId, questionId, auth.user.id, answerText.trim()).run();
+
+      broadcastNotificationEvent({
+        id: `notif_${answerId}`,
+        category: 'qa',
+        title: `New Answer: ${questionExists.title}`,
+        body: `${auth.user.fullName || auth.user.username}: ${answerText.trim().slice(0, 100)}`,
+        url: '/dashboard/qa.html',
+        targetClass: questionExists.class_name,
+        actorId: auth.user.id,
+        createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      }, { targetClass: questionExists.class_name, excludeUserId: auth.user.id });
 
       return successResponse({ id: answerId }, 'Answer submitted successfully', 201);
     } catch (err) {

@@ -6,9 +6,10 @@
 import { apiRequest } from '/js/api.js';
 import { logout, setCurrentUser } from '/js/auth.js';
 import { openAccountModal } from '/js/layout.js';
+import { initNotifications } from '/js/notifications.js';
 import {
   CLASS_LIST, SUBJECT_LIST, escapeHtml, initIcons, initM3Theme,
-  renderThemePickerHtml, bindThemePicker, showToast
+  renderThemePickerHtml, bindThemePicker, showToast, bindModalBackdropAndEsc
 } from '/js/ui.js';
 import { initLessonsModule, loadTeacherLessons, loadTeacherNotes, openLessonModal } from '/js/teacher/lessons.js';
 import { initQuizzesAndHomework, loadTeacherQuizzes, loadTeacherHomework, openQuizModal } from '/js/teacher/quizzes.js';
@@ -243,9 +244,10 @@ document.querySelectorAll('.quick-jump-btn').forEach(btn => {
 });
 
 const moreSheet = document.getElementById('t-more-sheet');
-document.getElementById('t-more-btn')?.addEventListener('click', () => { moreSheet.classList.remove('hidden'); moreSheet.classList.add('flex'); });
-document.getElementById('t-more-close')?.addEventListener('click', () => { moreSheet.classList.add('hidden'); moreSheet.classList.remove('flex'); });
-moreSheet?.addEventListener('click', (e) => { if (e.target === moreSheet) { moreSheet.classList.add('hidden'); moreSheet.classList.remove('flex'); } });
+const closeTeacherMore = () => { moreSheet?.classList.add('hidden'); moreSheet?.classList.remove('flex'); };
+document.getElementById('t-more-btn')?.addEventListener('click', () => { moreSheet?.classList.remove('hidden'); moreSheet?.classList.add('flex'); });
+document.getElementById('t-more-close')?.addEventListener('click', closeTeacherMore);
+bindModalBackdropAndEsc(moreSheet, closeTeacherMore);
 
 document.getElementById('teacher-profile-btn')?.addEventListener('click', () => currentTeacher && openAccountModal(currentTeacher));
 document.getElementById('teacher-profile-mob')?.addEventListener('click', () => {
@@ -283,6 +285,7 @@ document.getElementById('quick-new-quiz-btn')?.addEventListener('click', () => {
 initIcons();
 currentTeacher = await verifyTeacherSession();
 if (currentTeacher) {
+  initNotifications(currentTeacher);
   hydrateTeacherProfileUI(currentTeacher);
   initLessonsModule(currentTeacher, refreshOverview);
   initQuizzesAndHomework(currentTeacher, refreshOverview);

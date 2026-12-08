@@ -19,8 +19,8 @@ const user = initDashboardShell({
   active: 'chat',
   mobileTitle: 'Realtime Chat',
   mobileRightHtml: `
-    <button id="open-new-dm-mob" class="px-2.5 py-1 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] text-[11px] font-bold flex items-center gap-1">
-      <i data-lucide="user-plus" class="w-3 h-3"></i> DM
+    <button id="open-new-dm-mob" class="px-3 min-h-[36px] rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] text-[11px] font-bold flex items-center gap-1">
+      <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> DM
     </button>
   `
 });
@@ -66,7 +66,7 @@ function buildHubChannels(u) {
   listEl.innerHTML = `
     <div class="space-y-1">
       ${allItems.map((ch, idx) => `
-        <button class="channel-item ${idx === 0 ? 'active bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold' : 'text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)]'} w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition"
+        <button class="channel-item min-h-[46px] ${idx === 0 ? 'active bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold' : 'text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)]'} w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition"
           data-channel="${escapeHtml(ch.channel)}" data-title="${escapeHtml(ch.title)}">
           <span class="flex items-center gap-2 truncate">
             <i data-lucide="${ch.icon}" class="w-4 h-4 shrink-0 text-[var(--md-primary)]"></i>
@@ -103,10 +103,10 @@ function buildHubChannels(u) {
 function activateChannel(channel, title, activeBtn = null) {
   const dom = getDom();
   document.querySelectorAll('.channel-item').forEach(b => {
-    b.className = 'channel-item text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition';
+    b.className = 'channel-item min-h-[46px] text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition';
   });
   if (activeBtn) {
-    activeBtn.className = 'channel-item active bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition';
+    activeBtn.className = 'channel-item active min-h-[46px] bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition';
   }
 
   closeChannelsDrawer();
@@ -178,7 +178,11 @@ if (user) {
 
   // Emoji popover
   const emojiBar = document.getElementById('composer-emoji-bar');
-  document.getElementById('toggle-emoji-btn')?.addEventListener('click', () => emojiBar?.classList.toggle('hidden'));
+  document.getElementById('toggle-emoji-btn')?.addEventListener('click', () => {
+    if (!emojiBar) return;
+    const isHidden = emojiBar.classList.toggle('hidden');
+    emojiBar.classList.toggle('flex', !isHidden);
+  });
   document.querySelectorAll('.emoji-insert-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       dom.chatInput.value += btn.textContent;
@@ -241,21 +245,26 @@ if (user) {
   });
 
   // Left panel tabs: Hubs / DMs / Groups
-  document.querySelectorAll('.chat-tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.chat-tab-btn').forEach(b => {
-        b.className = 'chat-tab-btn py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
-      });
-      btn.className = 'chat-tab-btn active py-1.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition flex items-center justify-center gap-1';
+  function switchChatSidebarTab(targetId, { autoLoad = true } = {}) {
+    document.querySelectorAll('.chat-tab-btn').forEach(b => {
+      const isActive = b.dataset.target === targetId;
+      b.className = isActive
+        ? 'chat-tab-btn active min-h-[38px] py-1.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition flex items-center justify-center gap-1'
+        : 'chat-tab-btn min-h-[38px] py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
+    });
 
-      const targetId = btn.dataset.target;
-      ['channels-list', 'dms-list', 'groups-list'].forEach(id => {
-        document.getElementById(id).classList.toggle('hidden', id !== targetId);
-      });
+    ['channels-list', 'dms-list', 'groups-list'].forEach(id => {
+      document.getElementById(id)?.classList.toggle('hidden', id !== targetId);
+    });
 
+    if (autoLoad) {
       if (targetId === 'dms-list') loadDmsList();
       if (targetId === 'groups-list') loadGroupsList();
-    });
+    }
+  }
+
+  document.querySelectorAll('.chat-tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchChatSidebarTab(btn.dataset.target, { autoLoad: true }));
   });
 
   // Accept / Decline DM or Group invite
@@ -337,17 +346,36 @@ if (user) {
   const channelParam = urlParams.get('channel');
 
   if (dmParam) {
-    document.querySelector('.chat-tab-btn[data-target="dms-list"]')?.click();
+    switchChatSidebarTab('dms-list', { autoLoad: false });
     loadDmsList(dmParam);
+    loadGroupsList().catch(() => {});
   } else if (groupParam) {
-    document.querySelector('.chat-tab-btn[data-target="groups-list"]')?.click();
+    switchChatSidebarTab('groups-list', { autoLoad: false });
     loadGroupsList(groupParam);
+    loadDmsList().catch(() => {});
   } else if (channelParam) {
-    const chBtn = document.querySelector(`.channel-item[data-channel="${CSS.escape(channelParam)}"]`);
-    if (chBtn) {
-      chBtn.click();
+    if (channelParam.startsWith('dm_')) {
+      switchChatSidebarTab('dms-list', { autoLoad: false });
+      loadDmsList(channelParam);
+      loadGroupsList().catch(() => {});
+    } else if (channelParam.startsWith('grp_')) {
+      switchChatSidebarTab('groups-list', { autoLoad: false });
+      loadGroupsList(channelParam.replace(/^grp_/, ''));
+      loadDmsList().catch(() => {});
     } else {
-      activateChannel(channelParam, channelParam.replace('class_', 'Class ').replace(/_/g, ' '), null);
+      const chBtn = document.querySelector(`.channel-item[data-channel="${CSS.escape(channelParam)}"]`);
+      if (chBtn) {
+        chBtn.click();
+      } else {
+        const pickerOpt = document.querySelector(`#admin-class-channel-picker option[value="${CSS.escape(channelParam)}"]`);
+        const fallbackTitle = pickerOpt?.dataset?.title ||
+          (channelParam.startsWith('class_')
+            ? `${channelParam.replace(/^class_(?:class_)?/, 'Class ').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())} Hub`
+            : `#${channelParam}`);
+        activateChannel(channelParam, fallbackTitle, null);
+      }
+      loadDmsList().catch(() => {});
+      loadGroupsList().catch(() => {});
     }
   } else {
     loadMessages();

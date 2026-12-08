@@ -16,7 +16,7 @@ import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
 import { canTeacherModerateChannel, isRootAdminAccount } from '../../utils/teacherScope.js';
 import { parseDmId } from './dms.js';
-import { broadcastChatMessage, broadcastChatEvent } from './ws.js';
+import { broadcastChatMessage, broadcastChatEvent, broadcastNotificationEvent } from './ws.js';
 
 const ALLOWED_REACTIONS = new Set(['👍', '❤️', '💡', '🔥', '✅', '🎉', '🙏', '😂']);
 
@@ -454,6 +454,26 @@ export async function handleMessageRoutes(request, env, path, method) {
       };
 
       broadcastChatMessage(responsePayload, targetUsers);
+      const isDm = channel.startsWith('dm_');
+      const isGrp = channel.startsWith('grp_');
+      const notifTitle = isDm
+        ? `DM from ${auth.user.fullName}`
+        : (isGrp ? `Group chat • ${auth.user.fullName}` : `${auth.user.fullName} in #${channel}`);
+      broadcastNotificationEvent({
+        id: `notif_${msgId}`,
+        category: 'chat',
+        title: notifTitle,
+        body: finalContent.slice(0, 120),
+        url: `/dashboard/chat.html?channel=${encodeURIComponent(channel)}`,
+        channel,
+        targetClass: null,
+        actorId: auth.user.id,
+        createdAt: nowIso,
+      }, {
+        targetUsers,
+        targetChannel: (!isDm && !isGrp && channel.startsWith('class_')) ? channel : null,
+        excludeUserId: auth.user.id,
+      });
       return successResponse(responsePayload, 'Message sent', 201);
     } catch (err) {
       return errorResponse(`Chat send error: ${err.message}`, 500);
@@ -823,10 +843,15 @@ export async function handleMessageRoutes(request, env, path, method) {
       const isGzip = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
       const outputBytes = isGzip ? new Uint8Array(await decompressData(u8)) : u8;
 
+      const rawAttMime = String(msg.attachment_type || 'application/octet-stream');
+      const safeAttMime = /^(text\/html|application\/xhtml\+xml)/i.test(rawAttMime)
+        ? 'text/plain; charset=utf-8'
+        : rawAttMime;
       return new Response(outputBytes, {
         headers: {
-          'Content-Type': msg.attachment_type || 'application/octet-stream',
+          'Content-Type': safeAttMime,
           'Content-Disposition': buildContentDisposition('inline', rawAttName),
+          'X-Content-Type-Options': 'nosniff',
           'Cache-Control': 'public, max-age=86400',
           ...corsHeaders(),
         }

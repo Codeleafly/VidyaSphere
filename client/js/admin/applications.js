@@ -71,7 +71,7 @@ export async function loadApplications(currentAdminUser, onRefreshAll) {
             <div class="space-y-1.5 w-full sm:w-auto">
               <div class="flex items-center gap-2 flex-wrap">
                 <h4 class="font-extrabold text-sm sm:text-base">${escapeHtml(reg.full_name)}</h4>
-                <span class="font-mono text-xs text-[var(--md-primary)] font-bold bg-[var(--md-primary-container)]/60 px-2.5 py-0.5 rounded-full">@${escapeHtml(reg.username)}</span>
+                <span class="font-mono text-xs text-[var(--md-primary)] font-bold bg-[var(--md-primary-container)] px-2.5 py-0.5 rounded-full">@${escapeHtml(reg.username)}</span>
                 ${isTeacher ? `<span class="text-[10px] px-2.5 py-0.5 rounded-full font-bold bg-sky-100 text-sky-900">${reg.teacher_type === 'class' ? 'Class Teacher' : 'Subject Teacher'}</span>` : ''}
                 <span class="text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase ${badgeClass}">
                   ${escapeHtml(reg.account_status)}
@@ -82,22 +82,22 @@ export async function loadApplications(currentAdminUser, onRefreshAll) {
 
             <div class="flex items-center gap-2 w-full sm:w-auto shrink-0 flex-wrap">
               ${hasExtraInfo ? `
-                <button type="button" class="toggle-more-btn px-3 py-2 rounded-full bg-[var(--md-surface-container)] hover:brightness-95 text-xs font-bold inline-flex items-center gap-1 transition" data-id="${escapeHtml(reg.id)}">
+                <button type="button" class="toggle-more-btn min-h-[38px] px-3.5 py-2 rounded-full bg-[var(--md-surface-container)] hover:brightness-95 text-xs font-bold inline-flex items-center gap-1 transition" data-id="${escapeHtml(reg.id)}">
                   <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i> <span>More</span>
                 </button>
               ` : ''}
               ${isPending ? `
-                <button class="approve-btn m3-btn-primary px-4 py-2 text-xs flex items-center justify-center gap-1"
+                <button class="approve-btn m3-btn-primary m3-btn-compact px-4 py-2 text-xs flex items-center justify-center gap-1"
                   data-id="${escapeHtml(reg.id)}" data-username="${escapeHtml(reg.username)}" data-role="${isTeacher ? 'teacher' : 'student'}">
                   <i data-lucide="check" class="w-3.5 h-3.5"></i> Approve ${isTeacher ? 'Teacher' : ''}
                 </button>
                 ${isViewerRootAdmin && !isTeacher ? `
-                  <button class="approve-btn m3-btn-tonal px-3.5 py-2 text-xs flex items-center justify-center gap-1"
+                  <button class="approve-btn m3-btn-tonal m3-btn-compact px-3.5 py-2 text-xs flex items-center justify-center gap-1"
                     data-id="${escapeHtml(reg.id)}" data-username="${escapeHtml(reg.username)}" data-role="admin">
                     <i data-lucide="crown" class="w-3.5 h-3.5 text-amber-600"></i> Admin
                   </button>
                 ` : ''}
-                <button class="reject-btn px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition"
+                <button class="reject-btn min-h-[38px] px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition"
                   data-id="${escapeHtml(reg.id)}">
                   Reject
                 </button>
@@ -112,7 +112,7 @@ export async function loadApplications(currentAdminUser, onRefreshAll) {
           </div>
 
           <!-- Expandable More Details Drawer -->
-          <div id="app-more-${escapeHtml(reg.id)}" class="hidden pt-3 border-t border-[var(--md-outline)] bg-[var(--md-surface-container)]/60 rounded-2xl p-3.5 text-xs space-y-2">
+          <div id="app-more-${escapeHtml(reg.id)}" class="hidden pt-3 border-t border-[var(--md-outline)] bg-[var(--md-surface-container)] rounded-2xl p-3.5 text-xs space-y-2">
             ${isTeacher ? `
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div><span class="font-bold text-slate-600">Assigned Classes:</span> ${escapeHtml(classes.join(', ') || reg.class_name || '-')}</div>

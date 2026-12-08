@@ -41,7 +41,7 @@ export async function loadDmsList(openDmId = null) {
       const isActive = chatState.currentChatType === 'dm' && chatState.activeDmData?.dmId === dm.id;
 
       return `
-        <button class="dm-item w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+        <button class="dm-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
           isActive
             ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
             : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'
@@ -89,7 +89,10 @@ export async function loadDmsList(openDmId = null) {
     });
 
     if (openDmId) {
-      const targetBtn = Array.from(container.querySelectorAll('.dm-item')).find(b => b.dataset.dmId === openDmId);
+      const targetNorm = String(openDmId).replace(/^dm_/, '');
+      const targetBtn = Array.from(container.querySelectorAll('.dm-item')).find(
+        b => b.dataset.dmId === openDmId || String(b.dataset.dmId || '').replace(/^dm_/, '') === targetNorm
+      );
       if (targetBtn) selectDmConversation({ ...targetBtn.dataset });
     }
   } catch (err) {
@@ -164,7 +167,7 @@ export function selectDmConversation(data) {
 
   document.querySelectorAll('.dm-item').forEach(b => {
     const active = b.dataset.dmId === rawDmId.replace('dm_', '');
-    b.className = `dm-item w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+    b.className = `dm-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
       active
         ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
         : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'

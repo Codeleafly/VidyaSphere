@@ -6,6 +6,7 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
+import { broadcastNotificationEvent } from './chat/ws.js';
 
 export async function handleHomeworkRoutes(request, env, path, method) {
   // GET /api/homework - List homework filtered by className, subject, search, teacherId
@@ -86,6 +87,17 @@ export async function handleHomeworkRoutes(request, env, path, method) {
         String(dueDate || '').trim() || null,
         urlCheck ? urlCheck.url : null
       ).run();
+
+      broadcastNotificationEvent({
+        id: `notif_${id}`,
+        category: 'homework',
+        title: `New Homework: ${cleanTitle}`,
+        body: `${cleanSubject} • ${cleanClass}${dueDate ? ' (Due ' + String(dueDate).trim() + ')' : ''}`,
+        url: '/dashboard/homework.html',
+        targetClass: cleanClass,
+        actorId: auth.user.id,
+        createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      }, { targetClass: cleanClass, excludeUserId: auth.user.id });
 
       return successResponse({ id }, 'Homework posted!', 201);
     } catch (err) {

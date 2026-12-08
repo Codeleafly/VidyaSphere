@@ -3,6 +3,7 @@
  */
 
 import { errorResponse } from '../../utils/response.js';
+import { getTeacherAllowedClasses, normalizeClassChannel } from '../../utils/teacherScope.js';
 
 const activeSockets = new Map(); // ws -> session
 
@@ -24,21 +25,29 @@ export function resetIdleSockets() {
  * When targetUsers is provided (DM or Study Group), restricts delivery to authorized participants.
  */
 export function broadcastChatEvent(eventPayload, targetUsers = null, excludeUserId = null) {
-  const payloadStr = JSON.stringify(eventPayload);
+  try {
+    const payloadStr = JSON.stringify(eventPayload);
 
-  for (const [ws, userSession] of activeSockets.entries()) {
-    try {
-      if (excludeUserId && userSession.user_id === excludeUserId) continue;
-      if (targetUsers) {
-        if (targetUsers.has(userSession.user_id)) {
+    for (const [ws, userSession] of activeSockets.entries()) {
+      try {
+        if (typeof ws.readyState === 'number' && ws.readyState !== 1) {
+          activeSockets.delete(ws);
+          continue;
+        }
+        if (excludeUserId && userSession.user_id === excludeUserId) continue;
+        if (targetUsers) {
+          if (targetUsers.has(userSession.user_id)) {
+            ws.send(payloadStr);
+          }
+        } else {
           ws.send(payloadStr);
         }
-      } else {
-        ws.send(payloadStr);
+      } catch {
+        activeSockets.delete(ws);
       }
-    } catch {
-      activeSockets.delete(ws);
     }
+  } catch (err) {
+    console.error('broadcastChatEvent error:', err);
   }
 }
 
@@ -47,6 +56,61 @@ export function broadcastChatEvent(eventPayload, targetUsers = null, excludeUser
  */
 export function broadcastChatMessage(messagePayload, targetUsers = null) {
   broadcastChatEvent({ type: 'new_message', message: messagePayload }, targetUsers);
+}
+
+/**
+ * Broadcast a lightweight realtime notification event scoped by targetUsers, targetChannel, or targetClass.
+ */
+export function broadcastNotificationEvent(notification, { targetUsers = null, targetClass = null, targetChannel = null, excludeUserId = null } = {}) {
+  try {
+    const rawChannel = String(targetChannel || notification?.channel || '').trim();
+    // Private DM/Group notifications MUST have an explicit targetUsers participant set
+    if ((rawChannel.startsWith('dm_') || rawChannel.startsWith('grp_')) && !targetUsers) {
+      return;
+    }
+
+    const payloadStr = JSON.stringify({ type: 'notification', ...notification });
+    const cleanClass = String(targetClass || '').trim();
+    const isClassScoped = Boolean(cleanClass && cleanClass.toLowerCase() !== 'all' && cleanClass.toLowerCase() !== 'all classes');
+    const isChannelScoped = Boolean(targetChannel && String(targetChannel).startsWith('class_'));
+
+    for (const [ws, userSession] of activeSockets.entries()) {
+      try {
+        if (typeof ws.readyState === 'number' && ws.readyState !== 1) {
+          activeSockets.delete(ws);
+          continue;
+        }
+        if (excludeUserId && userSession.user_id === excludeUserId) continue;
+
+        if (targetUsers) {
+          if (!targetUsers.has(userSession.user_id)) continue;
+        } else if (isChannelScoped) {
+          if (userSession.role !== 'admin') {
+            if (userSession.role === 'teacher') {
+              const allowedCh = getTeacherAllowedClasses(userSession).map(normalizeClassChannel);
+              if (!allowedCh.includes(targetChannel)) continue;
+            } else if (normalizeClassChannel(userSession.class_name) !== targetChannel) {
+              continue;
+            }
+          }
+        } else if (isClassScoped) {
+          if (userSession.role !== 'admin') {
+            if (userSession.role === 'teacher') {
+              if (!getTeacherAllowedClasses(userSession).includes(cleanClass)) continue;
+            } else if (String(userSession.class_name || '').trim() !== cleanClass) {
+              continue;
+            }
+          }
+        }
+
+        ws.send(payloadStr);
+      } catch {
+        activeSockets.delete(ws);
+      }
+    }
+  } catch (err) {
+    console.error('broadcastNotificationEvent error:', err);
+  }
 }
 
 /**
@@ -65,7 +129,7 @@ export async function handleChatWebSocket(request, env) {
   }
 
   const session = await env.DB.prepare(
-    `SELECT s.user_id, p.username, p.full_name, p.role, p.teacher_type, p.class_name, p.division, p.roll_number, p.is_root_admin
+    `SELECT s.user_id, p.username, p.full_name, p.role, p.teacher_type, p.class_name, p.assigned_classes, p.division, p.roll_number, p.is_root_admin
      FROM sessions s
      JOIN profiles p ON s.user_id = p.id
      WHERE s.token = ?

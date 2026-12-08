@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="google-site-verification" content="3XYEbXoLsICQETuhAq5vufhJyrxTf3h_AjqzEMpNzbs" />
   <title>Student &amp; Teacher Guide | VidyaSphere Documentation</title>
   <meta name="description" content="Step-by-step VidyaSphere Student &amp; Teacher Guide covering account approval, verified study notes, chapter lessons, 5-minute quizzes, homework, exam schedules, Q&amp;A, and realtime chat.">
@@ -55,73 +55,74 @@
 </head>
 <body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] antialiased min-h-screen flex flex-col justify-between">
 
-  <!-- Material You Top App Bar -->
+  <!-- Frosted Material You Top App Bar -->
   <header class="sticky top-0 z-40 glass border-b border-[var(--md-outline)]">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-      <a href="/index.html?landing=1" class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-2xl bg-[var(--md-primary)] flex items-center justify-center text-[var(--md-on-primary)] shadow-sm">
+    <div class="max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2">
+      <a href="/index.html?landing=1" class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-2xl bg-[var(--md-primary)] flex items-center justify-center text-[var(--md-on-primary)] shadow-sm shrink-0">
           <i data-lucide="graduation-cap" class="w-5 h-5"></i>
         </div>
-        <div>
-          <span class="text-lg font-extrabold tracking-tight">VidyaSphere</span>
-          <span class="hidden sm:inline-block text-xs text-[var(--md-on-surface-variant)] ml-2 font-medium">Student &amp; Teacher Guide</span>
+        <div class="min-w-0">
+          <span class="text-base sm:text-lg font-extrabold tracking-tight block leading-none truncate">VidyaSphere</span>
+          <span class="hidden sm:inline-block text-[11px] text-[var(--md-on-surface-variant)] font-semibold">Student &amp; Teacher Guide</span>
         </div>
       </a>
-      <div class="flex items-center gap-2 sm:gap-3">
-        <div id="guide-theme-dots" class="hidden sm:flex items-center"></div>
-        <a href="/dashboard/index.html" class="m3-btn-tonal px-3.5 py-2 text-xs inline-flex items-center gap-1.5">
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="guide-theme-dots" class="hidden sm:flex items-center mr-1"></div>
+        <a href="/dashboard/index.html" class="m3-btn-tonal m3-btn-compact px-3.5 py-2 text-xs inline-flex items-center gap-1.5">
           <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i> Portal
         </a>
-        <a href="/auth/login.html" class="m3-btn-primary px-4 py-2 text-xs">Sign In</a>
+        <a href="/auth/login.html" class="m3-btn-primary m3-btn-compact px-4 py-2 text-xs inline-flex items-center">Sign In</a>
       </div>
     </div>
   </header>
 
-  <main class="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6 flex-1 w-full">
+  <main class="max-w-5xl mx-auto px-3.5 sm:px-6 py-7 sm:py-10 space-y-6 flex-1 w-full">
 
     <!-- Material You Hero Header + Dual Guide Switcher -->
-    <section class="m3-tonal-box p-6 sm:p-8 border border-[var(--md-outline)] space-y-5">
+    <section class="m3-tonal-box p-5 sm:p-8 border border-[var(--md-outline)] space-y-5">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div class="space-y-2">
-          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[var(--md-outline)] text-[11px] font-bold">
+        <div class="space-y-2 min-w-0">
+          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/90 border border-[var(--md-outline)] text-[11px] font-bold">
             <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             Complete Ecosystem Manual
           </span>
           <h1 class="text-2xl sm:text-4xl font-extrabold tracking-tight">Student &amp; Teacher Guide</h1>
           <p class="text-xs sm:text-sm text-[var(--md-on-surface-variant)] max-w-2xl leading-relaxed">
-            Everything students, faculty, and school admins need to master lessons, 5-minute MCQ quizzes, compressed study notes, exams, Q&amp;A, and consent-first chat.
+            Everything students, faculty, and school admins need to master lessons, 5-minute MCQ quizzes, VidyaSphere Cloud study notes, exams, Q&amp;A, and consent-first chat.
           </p>
         </div>
 
         <!-- Dual Guide Mode Segmented Switch -->
-        <div class="inline-flex p-1 rounded-full bg-white border border-[var(--md-outline)] shrink-0 self-start">
-          <button type="button" data-guide-mode="all" class="guide-mode-btn px-3.5 py-2 rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">All</button>
-          <button type="button" data-guide-mode="student" class="guide-mode-btn px-3.5 py-2 rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Student Guide</button>
-          <button type="button" data-guide-mode="teacher" class="guide-mode-btn px-3.5 py-2 rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Teacher Guide</button>
+        <div class="inline-flex p-1 rounded-full bg-white border border-[var(--md-outline)] shrink-0 self-start shadow-sm">
+          <button type="button" data-guide-mode="all" class="guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">All</button>
+          <button type="button" data-guide-mode="student" class="guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Student Guide</button>
+          <button type="button" data-guide-mode="teacher" class="guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Teacher Guide</button>
         </div>
       </div>
 
       <div class="flex flex-wrap gap-2 text-xs">
-        <span class="px-3 py-1 rounded-full bg-white border border-[var(--md-outline)] font-bold">Class 1 to 12</span>
-        <span class="px-3 py-1 rounded-full bg-white border border-[var(--md-outline)] font-bold">25MB VidyaSphere Cloud Notes</span>
-        <span class="px-3 py-1 rounded-full bg-white border border-[var(--md-outline)] font-bold">Teacher Studio &amp; Quizzes</span>
-        <span class="px-3 py-1 rounded-full bg-white border border-[var(--md-outline)] font-bold">Consent-First DMs</span>
+        <span class="px-3 py-1 rounded-full bg-white/90 border border-[var(--md-outline)] font-bold">Class 1 to 12</span>
+        <span class="px-3 py-1 rounded-full bg-white/90 border border-[var(--md-outline)] font-bold">25MB VidyaSphere Cloud Notes</span>
+        <span class="px-3 py-1 rounded-full bg-white/90 border border-[var(--md-outline)] font-bold">Live Bell &amp; Alerts</span>
+        <span class="px-3 py-1 rounded-full bg-white/90 border border-[var(--md-outline)] font-bold">New-Tab File Preview</span>
+        <span class="px-3 py-1 rounded-full bg-white/90 border border-[var(--md-outline)] font-bold">Consent-First DMs</span>
       </div>
     </section>
 
     <!-- STUDENT GUIDE SECTION -->
     <section id="student-guide" class="guide-section space-y-4">
       <div class="flex items-center gap-2.5 px-1">
-        <span class="w-9 h-9 rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center">
+        <span class="w-10 h-10 rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center shrink-0">
           <i data-lucide="graduation-cap" class="w-5 h-5"></i>
         </span>
         <div>
-          <h2 class="text-xl font-extrabold">Student Guide</h2>
+          <h2 class="text-lg sm:text-xl font-extrabold">Student Guide</h2>
           <p class="text-xs text-[var(--md-on-surface-variant)]">How students join, learn, share notes, and message safely</p>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
         <article class="m3-card p-5 space-y-2.5">
           <h3 class="font-extrabold text-sm flex items-center gap-2">
             <i data-lucide="user-check" class="w-4 h-4 text-[var(--md-primary)]"></i> 1. Direct Registration &amp; 1-Click Approval
@@ -145,16 +146,16 @@
             <i data-lucide="book-open" class="w-4 h-4 text-emerald-700"></i> 3. Academic Notes (25MB VidyaSphere Cloud &amp; Drive)
           </h3>
           <p class="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
-            Upload up to <strong>10 direct PDFs/images per day</strong> (up to 25MB, stored on <strong>VidyaSphere Cloud</strong> for the entire academic year with no expiry) or share <strong>unlimited permanent Google Drive links</strong>. Notes are standard-scoped so you see materials for your own class, with <strong>Teacher Verified</strong> badges!
+            Upload up to <strong>10 direct PDFs/images per day</strong> (up to 25MB, stored on <strong>VidyaSphere Cloud</strong> for the entire academic year with no expiry) or share <strong>unlimited permanent Google Drive links</strong>. Notes are standard-scoped with <strong>Preview</strong> (new tab) &amp; <strong>Download</strong> buttons!
           </p>
         </article>
 
         <article class="m3-card p-5 space-y-2.5">
           <h3 class="font-extrabold text-sm flex items-center gap-2">
-            <i data-lucide="calendar" class="w-4 h-4 text-amber-700"></i> 4. Exams, Q&amp;A &amp; School Polls
+            <i data-lucide="calendar" class="w-4 h-4 text-amber-700"></i> 4. Exams, Live Notifications, Q&amp;A &amp; Polls
           </h3>
           <p class="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">
-            Check live countdowns for Board Exams and Class Unit Tests, ask homework doubts in Q&amp;A (with Accepted &amp; Faculty Endorsed answers), and vote once in duplicate-proof school polls.
+            Check live countdowns for Board Exams and Class Unit Tests, tap the <strong>Notification Bell</strong> to open the <strong>Notification Center</strong> (or allow live browser alerts for instant notice, exam, homework, and chat updates), ask doubts in Q&amp;A, and vote once in duplicate-proof school polls.
           </p>
         </article>
       </div>
@@ -177,8 +178,8 @@
             <p class="text-[11px] text-[var(--md-on-surface-variant)]">Quote-reply messages, react with emojis, and search channel history fast.</p>
           </div>
           <div class="p-3.5 rounded-2xl bg-[var(--md-surface-container)] space-y-1">
-            <p class="font-bold">Lazy Downloads</p>
-            <p class="text-[11px] text-[var(--md-on-surface-variant)]">Attachments &amp; images stay unloaded until you tap Get or Preview.</p>
+            <p class="font-bold">New-Tab File Preview</p>
+            <p class="text-[11px] text-[var(--md-on-surface-variant)]">Attachments stay unloaded until you tap Preview (opens images, PDFs &amp; text in a new tab or inline viewer without saving) or Get.</p>
           </div>
         </div>
       </article>
@@ -187,16 +188,16 @@
     <!-- TEACHER GUIDE SECTION -->
     <section id="teacher-guide" class="guide-section space-y-4">
       <div class="flex items-center gap-2.5 px-1">
-        <span class="w-9 h-9 rounded-2xl bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] flex items-center justify-center">
+        <span class="w-10 h-10 rounded-2xl bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] flex items-center justify-center shrink-0">
           <i data-lucide="sparkles" class="w-5 h-5"></i>
         </span>
         <div>
-          <h2 class="text-xl font-extrabold">Teacher Guide (Faculty Studio &amp; Roles)</h2>
+          <h2 class="text-lg sm:text-xl font-extrabold">Teacher Guide (Faculty Studio &amp; Roles)</h2>
           <p class="text-xs text-[var(--md-on-surface-variant)]">Guide for Subject Teachers, Class Teachers, and Admins using Teacher Studio</p>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
         <article class="m3-card p-5 space-y-2.5">
           <h3 class="font-extrabold text-sm flex items-center gap-2">
             <i data-lucide="id-card" class="w-4 h-4 text-[var(--md-primary)]"></i> 1. Subject Teacher vs Class Teacher Onboarding
@@ -245,17 +246,17 @@
     </section>
 
     <!-- FAQs -->
-    <section class="m3-card p-6 space-y-3 text-xs">
+    <section class="m3-card p-5 sm:p-6 space-y-3 text-xs">
       <h2 class="text-base font-extrabold flex items-center gap-2">
         <i data-lucide="help-circle" class="w-4 h-4 text-[var(--md-primary)]"></i> Quick FAQs &amp; Security
       </h2>
-      <details class="p-3.5 rounded-2xl bg-[var(--md-surface-container)]">
-        <summary class="font-bold cursor-pointer">How do I change my password or accent color?</summary>
-        <p class="mt-2 text-[var(--md-on-surface-variant)]">Tap your name/avatar card at the bottom of the navigation rail (or in the mobile More menu) to update your password, profile info, and Material You color theme anytime.</p>
+      <details class="p-4 rounded-2xl bg-[var(--md-surface-container)]">
+        <summary class="font-bold cursor-pointer min-h-[24px] flex items-center">How do I change my password or accent color?</summary>
+        <p class="mt-2 text-[var(--md-on-surface-variant)] leading-relaxed">Tap your name/avatar card at the bottom of the navigation rail (or in the mobile More menu) to update your password, profile info, and Material You color theme anytime.</p>
       </details>
-      <details class="p-3.5 rounded-2xl bg-[var(--md-surface-container)]">
-        <summary class="font-bold cursor-pointer">How are passwords and privacy protected?</summary>
-        <p class="mt-2 text-[var(--md-on-surface-variant)]">Passwords use PBKDF2-HMAC-SHA256 (20,000 iterations + unique salt). Sessions use 256-bit random tokens, and private 1-on-1 DMs &amp; unjoined study groups remain strictly private to participants.</p>
+      <details class="p-4 rounded-2xl bg-[var(--md-surface-container)]">
+        <summary class="font-bold cursor-pointer min-h-[24px] flex items-center">How are passwords and privacy protected?</summary>
+        <p class="mt-2 text-[var(--md-on-surface-variant)] leading-relaxed">Passwords use PBKDF2-HMAC-SHA256 (20,000 iterations + unique salt). Sessions use 256-bit random tokens, and private 1-on-1 DMs &amp; unjoined study groups remain strictly private to participants.</p>
       </details>
     </section>
   </main>
@@ -279,8 +280,8 @@
       buttons.forEach(btn => {
         const active = btn.dataset.guideMode === mode;
         btn.className = active
-          ? 'guide-mode-btn px-3.5 py-2 rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
-          : 'guide-mode-btn px-3.5 py-2 rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
+          ? 'guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
+          : 'guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
       });
       studentSec.classList.toggle('hidden', mode === 'teacher');
       teacherSec.classList.toggle('hidden', mode === 'student');

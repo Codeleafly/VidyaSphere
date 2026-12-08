@@ -15,11 +15,13 @@
 * **NEVER install frontend build frameworks (Vite, Webpack, Next.js, PostCSS CLI, Tailwind CLI).**
 * **NEVER make unnecessary bulk curl/wget downloads** or run repetitive high-bandwidth network queries.
 
-### 2. Client-Side CDN-Only Rule
+### 2. Client-Side CDN-Only & Zero Font CDN Rule
 * The `client/` folder is 100% Vanilla HTML5, CSS3, and ES Modules (`<script type="module">`).
 * **External libraries are permitted ONLY via direct browser CDN `<script>` or `<link>` tags** inside HTML:
   - Tailwind CSS: `<script src="https://cdn.tailwindcss.com"></script>`
   - Lucide Icons: `<script src="https://unpkg.com/lucide@latest"></script>`
+* **Zero External Font CDNs:** All typography uses the native system font stack in `client/css/custom.css`; never add Google Fonts or external font stylesheets.
+* **Next-Era Mobile-First UI:** All 17 HTML pages must include `viewport-fit=cover` and respect safe-area bottom navigation/sheets (`.vs-safe-pb`, `.vs-bottom-nav`, `.vs-safe-sheet-pb`).
 * No bundlers, no compilation steps, zero client node_modules.
 
 ### 3. Backend Zero-NPM Rule
@@ -85,9 +87,10 @@ All commands must be executed from the project root (`/data/data/com.termux/file
 * Bearer tokens are validated against the database in `worker/auth/middleware.js`.
 * Admin immunity is enforced: Secondary admins cannot suspend or demote the Lead Root Admin (`@admin`).
 
-### 3. Two-Stage Zero-Bloat Storage & Encrypted Archiving
-* **Notes:** Unencrypted gzipped `.gz` files (up to 25MB, **no expiry** — full academic year) staged briefly in 60KB `note_files` chunks (`d1_pending`) and migrated via `*/15 * * * *` Cron to 7-day rolling Releases (`notes-<year>-w<start>`). Daily limits: 10/day student, 20/day teacher, unlimited admin; standard-scoped visibility (students see own standard, teachers see assigned classes, admin sees all). Permanent Google Drive links are supported as zero-storage alternatives.
-* **Chat:** Permanent chat history (no 7-day delete). Up to 25MB attachments are encrypted in-browser (`AES-256-GCM` + `gzip`), staged in 60KB `message_attachment_chunks` (`d1_pending`), and migrated to 7-day rolling Releases (`chat_<id>.enc`). Unpinned chat messages & audit logs are archived after 20-min staging as encrypted `.enc.txt` files in the storage repo (`chat_archives`, `audit_archives`), while `chat_attachment_index` preserves archived attachment access.
+### 3. Two-Stage Zero-Bloat Storage, Realtime Notifications & File Preview
+* **Notes:** Unencrypted gzipped `.gz` files (up to 25MB, **no expiry** — full academic year) staged briefly in 60KB `note_files` chunks (`d1_pending`) and migrated via `*/15 * * * *` Cron to 7-day rolling Releases (`notes-<year>-w<start>`). Daily limits: 10/day student, 20/day teacher, unlimited admin; standard-scoped visibility (students see own standard, teachers see assigned classes, admin sees all). Permanent Google Drive links are supported as zero-storage alternatives. `GET /api/notes/:id/file` defaults to `inline` disposition for non-download new-tab **Preview** (`?download=1` forces `attachment` download).
+* **Chat:** Permanent chat history (no 7-day delete). Up to 25MB attachments are encrypted in-browser (`AES-256-GCM` + `gzip`), staged in 60KB `message_attachment_chunks` (`d1_pending`), and migrated to 7-day rolling Releases (`chat_<id>.enc`). Supported attachments (images, PDFs, text/JSON/CSV/Markdown) open in-memory in a new tab (or inline fallback modal) via `Preview` alongside `Get` download. Unpinned chat messages & audit logs are archived after 20-min staging as encrypted `.enc.txt` files in the storage repo (`chat_archives`, `audit_archives`), while `chat_attachment_index` preserves archived attachment access.
+* **Realtime Notifications Engine:** `worker/routes/notifications.js` (`GET /api/notifications/feed`) + `broadcastNotificationEvent` in `worker/routes/chat/ws.js` deliver class/role-scoped live alerts across Student, Teacher Studio, and Admin portals via `client/js/notifications.js` (Notification Bell, Notification Center Drawer, Browser Notification permission prompt, shared WS on `chat.html` & visibility-gated WS/polling elsewhere).
 * **Cron & Idle Reset:** `*/15 * * * *` runs session/notice cleanup, batch migration, encrypted chat/audit archiving, and 15-minute idle WebSocket state reset.
 * **UI Branding Rule:** Public, student, and teacher UI must say **VidyaSphere Cloud** and never expose internal terms like `AES`, `GitHub`, `Decrypting`, or `Encrypting`.
 

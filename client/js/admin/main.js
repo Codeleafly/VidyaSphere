@@ -6,9 +6,10 @@ import { apiRequest } from '/js/api.js';
 import { getToken, logout, setCurrentUser } from '/js/auth.js';
 import { fetchAndDecryptRepoArchive } from '/js/crypto.js';
 import { openAccountModal } from '/js/layout.js';
+import { initNotifications } from '/js/notifications.js';
 import {
   CLASS_LIST, escapeHtml, formatDateTime, initIcons, initM3Theme,
-  renderThemePickerHtml, bindThemePicker, showToast, renderRoleBadgeHtml
+  renderThemePickerHtml, bindThemePicker, showToast, renderRoleBadgeHtml, bindModalBackdropAndEsc
 } from '/js/ui.js';
 import { loadApplications } from '/js/admin/applications.js';
 import { loadStudentAccounts, initQuickPromoter } from '/js/admin/students.js';
@@ -271,9 +272,10 @@ document.querySelectorAll('.admin-tab-btn, .admin-bottom-tab, .admin-sheet-tab')
 });
 
 const moreSheet = document.getElementById('admin-more-sheet');
-document.getElementById('admin-more-btn')?.addEventListener('click', () => { moreSheet.classList.remove('hidden'); moreSheet.classList.add('flex'); });
-document.getElementById('admin-more-close')?.addEventListener('click', () => { moreSheet.classList.add('hidden'); moreSheet.classList.remove('flex'); });
-moreSheet?.addEventListener('click', (e) => { if (e.target === moreSheet) { moreSheet.classList.add('hidden'); moreSheet.classList.remove('flex'); } });
+const closeAdminMore = () => { moreSheet?.classList.add('hidden'); moreSheet?.classList.remove('flex'); };
+document.getElementById('admin-more-btn')?.addEventListener('click', () => { moreSheet?.classList.remove('hidden'); moreSheet?.classList.add('flex'); });
+document.getElementById('admin-more-close')?.addEventListener('click', closeAdminMore);
+bindModalBackdropAndEsc(moreSheet, closeAdminMore);
 
 document.getElementById('admin-profile-btn')?.addEventListener('click', () => currentAdminUser && openAccountModal(currentAdminUser));
 document.getElementById('admin-profile-mob')?.addEventListener('click', () => {
@@ -341,6 +343,7 @@ initIcons();
 
 const isAuthorized = await verifyAdminSession();
 if (isAuthorized) {
+  initNotifications(currentAdminUser);
   loadStats();
   loadApplications(currentAdminUser, refreshAllData);
   loadSettings();
