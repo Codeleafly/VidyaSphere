@@ -80,33 +80,33 @@ export async function loadApplications(currentAdminUser, onRefreshAll) {
               <p class="text-xs text-[var(--md-on-surface-variant)] tabular-nums">${escapeHtml(compactLine)}</p>
             </div>
 
-            <div class="flex items-center gap-2 w-full sm:w-auto shrink-0 flex-wrap">
+            <div class="flex items-center gap-1.5 w-full sm:w-auto shrink-0 flex-wrap">
               ${hasExtraInfo ? `
-                <button type="button" class="toggle-more-btn min-h-[38px] px-3.5 py-2 rounded-full bg-[var(--md-surface-container)] hover:brightness-95 text-xs font-bold inline-flex items-center gap-1 transition" data-id="${escapeHtml(reg.id)}">
-                  <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i> <span>More</span>
+                <button type="button" class="toggle-more-btn min-h-[28px] px-3 py-1 rounded-full bg-[var(--md-surface-container)] hover:brightness-95 text-[11px] font-bold inline-flex items-center gap-1 transition" data-id="${escapeHtml(reg.id)}">
+                  <i data-lucide="chevron-down" class="w-3 h-3"></i> <span>More</span>
                 </button>
               ` : ''}
               ${isPending ? `
-                <button class="approve-btn m3-btn-primary m3-btn-compact px-4 py-2 text-xs flex items-center justify-center gap-1"
+                <button class="approve-btn m3-btn-primary m3-btn-compact px-3 py-1 text-[11px] flex items-center justify-center gap-1"
                   data-id="${escapeHtml(reg.id)}" data-username="${escapeHtml(reg.username)}" data-role="${isTeacher ? 'teacher' : 'student'}">
-                  <i data-lucide="check" class="w-3.5 h-3.5"></i> Approve ${isTeacher ? 'Teacher' : ''}
+                  <i data-lucide="check" class="w-3 h-3"></i> Approve ${isTeacher ? 'Teacher' : ''}
                 </button>
                 ${isViewerRootAdmin && !isTeacher ? `
-                  <button class="approve-btn m3-btn-tonal m3-btn-compact px-3.5 py-2 text-xs flex items-center justify-center gap-1"
+                  <button class="approve-btn m3-btn-tonal m3-btn-compact px-3 py-1 text-[11px] flex items-center justify-center gap-1"
                     data-id="${escapeHtml(reg.id)}" data-username="${escapeHtml(reg.username)}" data-role="admin">
-                    <i data-lucide="crown" class="w-3.5 h-3.5 text-amber-600"></i> Admin
+                    <i data-lucide="crown" class="w-3 h-3 text-amber-600"></i> Admin
                   </button>
                 ` : ''}
-                <button class="reject-btn min-h-[38px] px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition"
+                <button class="reject-btn min-h-[28px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] transition"
                   data-id="${escapeHtml(reg.id)}">
                   Reject
                 </button>
               ` : (isApproved ? `
-                <span class="text-xs text-emerald-800 font-bold bg-emerald-50 px-3 py-1.5 rounded-full border border-emerald-200">
+                <span class="text-[11px] text-emerald-800 font-bold bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
                   Active • ${escapeHtml(reg.role)}
                 </span>
               ` : `
-                <span class="text-xs text-rose-700 bg-rose-50 px-3 py-1.5 rounded-full border border-rose-200">Rejected</span>
+                <span class="text-[11px] text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200">Rejected</span>
               `)}
             </div>
           </div>

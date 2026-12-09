@@ -22,39 +22,39 @@
 </head>
 <body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row vs-safe-pb w-full">
 
-  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
-    <div class="m3-tonal-box p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[var(--md-outline)]">
+  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3 sm:p-5 lg:p-6 space-y-4">
+    <div class="m3-tonal-box p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
       <div class="min-w-0">
-        <span class="px-3 py-1 rounded-full bg-white/85 border border-[var(--md-outline)] text-[var(--md-on-primary-container)] text-[10px] font-bold uppercase tracking-wider inline-block mb-1.5">
+        <span class="px-2.5 py-0.5 rounded-full bg-white/85 border border-[var(--md-outline)] text-[var(--md-on-primary-container)] text-[10px] font-bold uppercase tracking-wider inline-block mb-1">
           Faculty Learning Hub
         </span>
-        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Chapter Lessons &amp; 5-Min Quizzes</h1>
+        <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight">Chapter Lessons &amp; 5-Min Quizzes</h1>
         <p class="text-xs text-[var(--md-on-surface-variant)]">Watch teacher lessons on demand (data-saver) &amp; test yourself with instant auto-graded MCQs.</p>
       </div>
       <!-- Material 3 Segmented Button Switch -->
       <div class="inline-flex p-1 rounded-full bg-white border border-[var(--md-outline)] shrink-0 self-start sm:self-center shadow-sm">
-        <button id="seg-lessons" class="px-4 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">Lessons</button>
-        <button id="seg-quizzes" class="px-4 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">5-Min Quizzes</button>
+        <button id="seg-lessons" class="px-3.5 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">Lessons</button>
+        <button id="seg-quizzes" class="px-3.5 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">5-Min Quizzes</button>
       </div>
     </div>
 
     <!-- Filters -->
-    <div class="m3-card p-3.5 space-y-2.5">
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+    <div class="m3-card p-3 sm:p-3.5 space-y-2">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div class="relative">
-          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
           <input type="text" id="learn-search" placeholder="Search chapter or topic..."
-            class="m3-input w-full pl-9 pr-3 py-2 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-xs sm:text-sm">
+            class="m3-input w-full pl-9 pr-3 py-1.5 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-xs sm:text-sm">
         </div>
-        <select id="learn-class-filter" class="m3-input px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm font-semibold bg-white">
+        <select id="learn-class-filter" class="m3-input px-3 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm font-semibold bg-white">
           <option value="">All Classes</option>
         </select>
-        <select id="learn-subject-filter" class="m3-input px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm font-semibold bg-white">
+        <select id="learn-subject-filter" class="m3-input px-3 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm font-semibold bg-white">
           <option value="">All Subjects</option>
         </select>
       </div>
       <div id="quizzes-filter-bar" class="hidden pt-2 border-t border-[var(--md-outline)] flex items-center justify-between gap-2 flex-wrap">
-        <button type="button" id="unattempted-only-chip" class="m3-chip m3-btn-compact px-3.5 py-1 text-[11px] font-semibold">Unattempted Only</button>
+        <button type="button" id="unattempted-only-chip" class="m3-chip m3-btn-compact px-3 py-1 text-[11px] font-semibold">Unattempted Only</button>
         <span id="learn-count-label" class="text-[11px] text-[var(--md-on-surface-variant)] font-semibold tabular-nums"></span>
       </div>
     </div>
@@ -80,7 +80,7 @@
           <h3 id="qp-title" class="text-base font-extrabold truncate">Quick Quiz</h3>
           <p id="qp-meta" class="text-[11px] text-slate-500 truncate"></p>
         </div>
-        <button id="close-qp-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-qp-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div id="qp-body" class="flex-1 overflow-y-auto space-y-3 pr-1"></div>
       <div id="qp-footer" class="pt-3 border-t border-[var(--md-outline)] shrink-0 flex justify-end gap-2"></div>
@@ -134,8 +134,8 @@
 
     document.getElementById('seg-lessons').addEventListener('click', () => {
       activeMode = 'lessons';
-      document.getElementById('seg-lessons').className = 'px-4 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition';
-      document.getElementById('seg-quizzes').className = 'px-4 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
+      document.getElementById('seg-lessons').className = 'px-3.5 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition';
+      document.getElementById('seg-quizzes').className = 'px-3.5 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
       lessonsView.classList.remove('hidden');
       quizzesView.classList.add('hidden');
       quizzesFilterBar.classList.add('hidden');
@@ -143,8 +143,8 @@
     });
     document.getElementById('seg-quizzes').addEventListener('click', () => {
       activeMode = 'quizzes';
-      document.getElementById('seg-quizzes').className = 'px-4 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition';
-      document.getElementById('seg-lessons').className = 'px-4 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
+      document.getElementById('seg-quizzes').className = 'px-3.5 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition';
+      document.getElementById('seg-lessons').className = 'px-3.5 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
       quizzesView.classList.remove('hidden');
       lessonsView.classList.add('hidden');
       quizzesFilterBar.classList.remove('hidden');
@@ -170,7 +170,7 @@
             const safeVideo = safeUrl(les.video_url);
             const safeRes = safeUrl(les.resource_url);
             return `
-              <article class="m3-card m3-card-interactive p-5 space-y-3 flex flex-col justify-between break-words">
+              <article class="m3-card m3-card-interactive p-3.5 sm:p-5 space-y-2.5 flex flex-col justify-between break-words">
                 <div class="space-y-2">
                   <div class="flex items-center justify-between flex-wrap gap-1.5">
                     <div class="flex items-center gap-1.5 flex-wrap">
@@ -188,7 +188,7 @@
                         <span class="w-10 h-10 rounded-full bg-rose-600 flex items-center justify-center shrink-0 shadow-md"><i data-lucide="play" class="w-4 h-4"></i></span>
                         <div class="min-w-0"><p class="text-xs font-bold truncate">Tap to Load Video Lesson</p><p class="text-[10px] text-slate-300 truncate">Data-saver mode • Loads only on tap</p></div>
                       </div>
-                      <button type="button" class="play-yt-btn min-h-[38px] px-4 py-1.5 rounded-full bg-white text-slate-900 font-bold text-xs shrink-0 hover:bg-slate-100 transition">Watch</button>
+                      <button type="button" class="play-yt-btn min-h-[28px] px-3 py-1 rounded-full bg-white text-slate-900 font-bold text-[11px] shrink-0 hover:bg-slate-100 transition">Watch</button>
                     </div>
                   ` : ''}
                 </div>
@@ -233,7 +233,7 @@
             return;
           }
           quizzesView.innerHTML = list.map(q => `
-            <article class="m3-card m3-card-interactive p-5 space-y-3 flex flex-col justify-between break-words">
+            <article class="m3-card m3-card-interactive p-3.5 sm:p-5 space-y-2.5 flex flex-col justify-between break-words">
               <div class="space-y-1.5">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-1.5 flex-wrap">
@@ -245,7 +245,7 @@
                 <h3 class="text-base font-extrabold">${escapeHtml(q.title)}</h3>
                 <p class="text-[11px] text-slate-500">By ${escapeHtml(q.teacherName || 'Teacher')} ${q.chapter ? '• ' + escapeHtml(q.chapter) : ''} • ${q.attemptCount || 0} attempts</p>
               </div>
-              <button class="start-quiz-btn ${q.myAttempt ? 'm3-btn-tonal' : 'm3-btn-primary'} w-full py-2.5 text-xs" data-id="${escapeHtml(q.id)}">
+              <button class="start-quiz-btn ${q.myAttempt ? 'm3-btn-tonal' : 'm3-btn-primary'} m3-btn-compact w-full py-2 text-xs" data-id="${escapeHtml(q.id)}">
                 ${q.myAttempt ? 'Review Answer Key' : 'Start 5-Min Quiz'}
               </button>
             </article>
@@ -285,7 +285,7 @@
               <p class="font-bold text-xs sm:text-sm">Q${idx + 1}. ${escapeHtml(q.question)}</p>
               <div class="space-y-2">
                 ${q.options.map((opt, oIdx) => `
-                  <label class="flex items-center gap-3 p-3 min-h-[44px] rounded-xl bg-white border border-[var(--md-outline)] cursor-pointer hover:border-[var(--md-primary)] text-xs transition">
+                  <label class="flex items-center gap-2.5 p-2.5 min-h-[38px] rounded-xl bg-white border border-[var(--md-outline)] cursor-pointer hover:border-[var(--md-primary)] text-xs transition">
                     <input type="radio" name="qp-q-${idx}" value="${oIdx}" class="w-4 h-4 accent-[var(--md-primary)] shrink-0">
                     <span class="leading-snug">${escapeHtml(opt)}</span>
                   </label>

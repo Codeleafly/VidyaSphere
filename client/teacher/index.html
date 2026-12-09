@@ -35,9 +35,10 @@
             <span id="teacher-rail-subtitle" class="text-[11px] text-[var(--md-primary)] font-bold">Teacher Studio</span>
           </div>
         </div>
-        <button type="button" data-vs-notif-bell title="Notifications" aria-label="Notifications" class="relative w-11 h-11 flex items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-primary)] transition shrink-0">
+        <button type="button" data-vs-notif-bell title="Notifications" aria-label="Notifications" class="relative w-8 h-8 flex items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-primary)] transition shrink-0 overflow-visible">
           <i data-lucide="bell" class="w-4 h-4"></i>
-          <span data-vs-notif-badge class="hidden absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold items-center justify-center tabular-nums shadow-sm">0</span>
+          <span data-vs-notif-badge class="hidden absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold items-center justify-center tabular-nums shadow-sm pointer-events-none leading-none">0</span>
+          <span data-vs-notif-prompt-dot class="hidden absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-500 ring-1 ring-white pointer-events-none"></span>
         </button>
       </div>
 
@@ -82,11 +83,11 @@
     <div class="pt-3 space-y-2.5 border-t border-[var(--md-outline)]">
       <div class="flex items-center justify-between px-2" id="teacher-theme-desktop"></div>
       <div class="flex items-center justify-between gap-2 p-2 rounded-2xl bg-[var(--md-surface-card)] border border-[var(--md-outline)] shadow-sm">
-        <button type="button" id="teacher-profile-btn" class="overflow-hidden text-left flex-1 hover:opacity-85 transition min-h-[44px] px-1.5" title="Account & Password Settings">
+        <button type="button" id="teacher-profile-btn" class="overflow-hidden text-left flex-1 hover:opacity-85 transition min-h-[38px] px-1.5" title="Account & Password Settings">
           <p id="teacher-display-name" class="font-bold text-xs truncate">Teacher</p>
           <p id="teacher-display-type" class="text-[10px] text-[var(--md-primary)] font-bold truncate">Faculty</p>
         </button>
-        <button id="teacher-logout-btn" title="Sign Out" class="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition shrink-0">
+        <button id="teacher-logout-btn" title="Sign Out" class="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition shrink-0">
           <i data-lucide="log-out" class="w-4 h-4"></i>
         </button>
       </div>
@@ -94,80 +95,81 @@
   </aside>
 
   <!-- Mobile Material 3 Top App Bar -->
-  <header class="md:hidden sticky top-0 z-30 glass border-b border-[var(--md-outline)] px-3.5 min-h-[58px] flex items-center justify-between w-full shrink-0 gap-2">
-    <div class="flex items-center gap-2.5 overflow-hidden min-w-0">
-      <div class="w-9 h-9 rounded-2xl bg-[var(--md-primary)] text-[var(--md-on-primary)] flex items-center justify-center shrink-0 shadow-sm">
+  <header class="md:hidden sticky top-0 z-30 glass border-b border-[var(--md-outline)] px-2.5 h-12 min-h-[48px] flex items-center justify-between w-full max-w-full shrink-0 gap-1.5">
+    <div class="flex items-center gap-2 overflow-hidden min-w-0">
+      <div class="w-8 h-8 rounded-xl bg-[var(--md-primary)] text-[var(--md-on-primary)] flex items-center justify-center shrink-0 shadow-sm">
         <i data-lucide="sparkles" class="w-4 h-4"></i>
       </div>
       <div class="overflow-hidden min-w-0">
-        <span class="font-extrabold text-[15px] block leading-tight truncate">Teacher Studio</span>
+        <span class="font-extrabold text-sm block leading-tight truncate">Teacher Studio</span>
         <span id="teacher-mob-badge" class="text-[10px] text-[var(--md-primary)] font-bold block leading-none truncate">Teacher</span>
       </div>
     </div>
     <div class="flex items-center gap-1 shrink-0">
-      <button type="button" data-vs-notif-bell title="Notifications" aria-label="Notifications" class="relative w-11 h-11 flex items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-primary)] transition shrink-0">
+      <button type="button" data-vs-notif-bell title="Notifications" aria-label="Notifications" class="relative w-8 h-8 flex items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-primary)] transition shrink-0 overflow-visible">
         <i data-lucide="bell" class="w-4 h-4"></i>
-        <span data-vs-notif-badge class="hidden absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold items-center justify-center tabular-nums shadow-sm">0</span>
+        <span data-vs-notif-badge class="hidden absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold items-center justify-center tabular-nums shadow-sm pointer-events-none leading-none">0</span>
+        <span data-vs-notif-prompt-dot class="hidden absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-500 ring-1 ring-white pointer-events-none"></span>
       </button>
-      <a href="/admin/index.html" id="nav-admin-mob-top" class="hidden min-h-[36px] px-2.5 rounded-full bg-rose-600 text-white font-bold text-[10px] items-center gap-1">
+      <a href="/admin/index.html" id="nav-admin-mob-top" class="hidden min-h-[28px] px-2 rounded-full bg-rose-600 text-white font-bold text-[10px] items-center gap-1 whitespace-nowrap">
         <i data-lucide="shield-check" class="w-3 h-3"></i> Admin
       </a>
-      <a href="/dashboard/index.html" class="min-h-[36px] px-3 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold text-[11px] flex items-center gap-1">
+      <a href="/dashboard/index.html" class="min-h-[28px] px-2.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold text-[10px] flex items-center gap-1 whitespace-nowrap">
         <i data-lucide="eye" class="w-3 h-3"></i> Portal
       </a>
-      <button id="teacher-logout-mob" class="w-11 h-11 flex items-center justify-center text-slate-500 hover:text-rose-600 rounded-full" title="Sign Out" aria-label="Sign Out">
+      <button id="teacher-logout-mob" class="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-rose-600 rounded-full shrink-0" title="Sign Out" aria-label="Sign Out">
         <i data-lucide="log-out" class="w-4 h-4"></i>
       </button>
     </div>
   </header>
 
   <!-- Main Workspace -->
-  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-6">
+  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5">
 
     <!-- TAB 1: STUDIO HOME -->
-    <section id="tab-home" class="t-tab-content space-y-5">
-      <div class="m3-tonal-box p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[var(--md-outline)]">
+    <section id="tab-home" class="t-tab-content space-y-4">
+      <div class="m3-tonal-box p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
         <div class="space-y-1.5 max-w-xl min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <span id="home-role-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 border border-[var(--md-outline)] text-[var(--md-on-primary-container)] text-[11px] font-bold">
+            <span id="home-role-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/90 border border-[var(--md-outline)] text-[var(--md-on-primary-container)] text-[10px] font-bold">
               Teacher
             </span>
             <span id="home-scope-summary" class="text-[11px] font-semibold text-[var(--md-on-surface-variant)]"></span>
-            <button type="button" id="toggle-scope-details-btn" class="hidden text-[11px] font-bold text-[var(--md-primary)] hover:underline py-1">
+            <button type="button" id="toggle-scope-details-btn" class="hidden text-[11px] font-bold text-[var(--md-primary)] hover:underline py-0.5">
               Details
             </button>
           </div>
-          <h1 id="home-greeting" class="text-xl sm:text-2xl font-extrabold tracking-tight truncate">Teacher Studio</h1>
+          <h1 id="home-greeting" class="text-lg sm:text-2xl font-extrabold tracking-tight truncate">Teacher Studio</h1>
           <p id="home-teacher-bio" class="hidden text-xs text-[var(--md-on-surface-variant)] leading-relaxed"></p>
-          <div id="home-assignments-chips" class="hidden flex-wrap gap-1.5 pt-1.5"></div>
+          <div id="home-assignments-chips" class="hidden flex-wrap gap-1.5 pt-1"></div>
         </div>
         <div class="flex flex-wrap gap-2 shrink-0 w-full sm:w-auto">
-          <button id="quick-new-lesson-btn" class="m3-btn-primary flex-1 sm:flex-none px-4 py-2.5 text-xs flex items-center justify-center gap-1.5">
-            <i data-lucide="plus" class="w-4 h-4"></i> New Lesson
+          <button id="quick-new-lesson-btn" class="m3-btn-primary flex-1 sm:flex-none px-3.5 py-2 text-xs flex items-center justify-center gap-1.5">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> New Lesson
           </button>
-          <button id="quick-new-quiz-btn" class="m3-btn-tonal flex-1 sm:flex-none px-4 py-2.5 text-xs flex items-center justify-center gap-1.5">
-            <i data-lucide="check-square" class="w-4 h-4"></i> New Quiz
+          <button id="quick-new-quiz-btn" class="m3-btn-tonal flex-1 sm:flex-none px-3.5 py-2 text-xs flex items-center justify-center gap-1.5">
+            <i data-lucide="check-square" class="w-3.5 h-3.5"></i> New Quiz
           </button>
         </div>
       </div>
 
       <!-- Studio Stats -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div class="m3-card p-4">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+        <div class="m3-card p-3 sm:p-4">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)]">Lessons Published</p>
-          <h3 id="t-stat-lessons" class="text-2xl font-extrabold mt-1 tabular-nums text-[var(--md-primary)]">-</h3>
+          <h3 id="t-stat-lessons" class="text-xl sm:text-2xl font-extrabold mt-0.5 tabular-nums text-[var(--md-primary)]">-</h3>
         </div>
-        <div class="m3-card p-4">
+        <div class="m3-card p-3 sm:p-4">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)]">MCQ Quizzes</p>
-          <h3 id="t-stat-quizzes" class="text-2xl font-extrabold mt-1 tabular-nums text-purple-600">-</h3>
+          <h3 id="t-stat-quizzes" class="text-xl sm:text-2xl font-extrabold mt-0.5 tabular-nums text-purple-600">-</h3>
         </div>
-        <div class="m3-card p-4">
+        <div class="m3-card p-3 sm:p-4">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)]">Homework Posts</p>
-          <h3 id="t-stat-homework" class="text-2xl font-extrabold mt-1 tabular-nums text-amber-600">-</h3>
+          <h3 id="t-stat-homework" class="text-xl sm:text-2xl font-extrabold mt-0.5 tabular-nums text-amber-600">-</h3>
         </div>
-        <div class="m3-card p-4">
+        <div class="m3-card p-3 sm:p-4">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)]">Verified Notes</p>
-          <h3 id="t-stat-notes" class="text-2xl font-extrabold mt-1 tabular-nums text-emerald-600">-</h3>
+          <h3 id="t-stat-notes" class="text-xl sm:text-2xl font-extrabold mt-0.5 tabular-nums text-emerald-600">-</h3>
         </div>
       </div>
 
@@ -374,61 +376,61 @@
   </main>
 
   <!-- Mobile Material 3 Bottom Navigation -->
-  <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 glass border-t border-[var(--md-outline)] px-1.5 pt-1.5 vs-bottom-nav flex items-center justify-around shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.12)]">
-    <button data-tab="home" class="t-mob-tab flex-1 min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] m3-press">
-      <span class="t-pill px-3.5 py-1 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]"><i data-lucide="layout-dashboard" class="w-4 h-4"></i></span>
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 z-40 glass border-t border-[var(--md-outline)] px-1 pt-1 vs-bottom-nav flex items-center justify-around shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.12)]">
+    <button data-tab="home" class="t-mob-tab flex-1 min-h-[40px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] leading-tight m3-press">
+      <span class="t-pill px-3 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]"><i data-lucide="layout-dashboard" class="w-4 h-4"></i></span>
       <span class="font-bold">Home</span>
     </button>
-    <button data-tab="lessons" class="t-mob-tab flex-1 min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] m3-press">
-      <span class="t-pill px-3.5 py-1 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="play-circle" class="w-4 h-4"></i></span>
+    <button data-tab="lessons" class="t-mob-tab flex-1 min-h-[40px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] leading-tight m3-press">
+      <span class="t-pill px-3 py-0.5 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="play-circle" class="w-4 h-4"></i></span>
       <span class="font-medium">Lessons</span>
     </button>
-    <button data-tab="quizzes" class="t-mob-tab flex-1 min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] m3-press">
-      <span class="t-pill px-3.5 py-1 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="check-square" class="w-4 h-4"></i></span>
+    <button data-tab="quizzes" class="t-mob-tab flex-1 min-h-[40px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] leading-tight m3-press">
+      <span class="t-pill px-3 py-0.5 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="check-square" class="w-4 h-4"></i></span>
       <span class="font-medium">Quizzes</span>
     </button>
-    <button data-tab="notices" class="t-mob-tab flex-1 min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] m3-press">
-      <span class="t-pill px-3.5 py-1 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="megaphone" class="w-4 h-4"></i></span>
+    <button data-tab="notices" class="t-mob-tab flex-1 min-h-[40px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] leading-tight m3-press">
+      <span class="t-pill px-3 py-0.5 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="megaphone" class="w-4 h-4"></i></span>
       <span class="font-medium">Notices</span>
     </button>
-    <button type="button" id="t-more-btn" class="flex-1 min-h-[48px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] m3-press">
-      <span class="px-3.5 py-1 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="grid-2x2" class="w-4 h-4"></i></span>
+    <button type="button" id="t-more-btn" class="flex-1 min-h-[40px] py-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] leading-tight m3-press">
+      <span class="px-3 py-0.5 rounded-full text-[var(--md-on-surface-variant)]"><i data-lucide="grid-2x2" class="w-4 h-4"></i></span>
       <span class="font-medium">More</span>
     </button>
   </nav>
 
   <!-- Mobile More Sheet -->
   <div id="t-more-sheet" class="md:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm hidden items-end justify-center">
-    <div class="bg-[var(--md-surface-card)] w-full rounded-t-[30px] p-5 vs-safe-sheet-pb space-y-4 shadow-2xl border-t border-[var(--md-outline)] modal-enter max-h-[85dvh] overflow-y-auto">
+    <div class="bg-[var(--md-surface-card)] w-full rounded-t-[24px] p-4 vs-safe-sheet-pb space-y-3 shadow-2xl border-t border-[var(--md-outline)] modal-enter max-h-[85dvh] overflow-y-auto">
       <div class="m3-sheet-handle"></div>
       <div class="flex items-center justify-between gap-2">
-        <button type="button" id="teacher-profile-mob" class="text-left min-h-[44px] flex-1 min-w-0">
+        <button type="button" id="teacher-profile-mob" class="text-left min-h-[38px] flex-1 min-w-0">
           <h3 class="font-extrabold text-sm">Teacher Tools &amp; Account</h3>
           <p class="text-[11px] text-[var(--md-primary)] font-semibold">Tap to edit password &amp; profile</p>
         </button>
-        <button id="t-more-close" class="w-11 h-11 flex items-center justify-center rounded-full bg-slate-100 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="t-more-close" class="w-8 h-8 flex items-center justify-center rounded-full bg-slate-100 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
-      <div class="flex items-center justify-between p-3.5 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
+      <div class="flex items-center justify-between p-2.5 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
         <span class="text-xs font-bold">Material You Accent</span>
         <div id="teacher-theme-mob"></div>
       </div>
-      <div class="grid grid-cols-2 gap-2.5 text-xs">
-        <button data-tab="roster" id="nav-roster-mob" class="hidden t-mob-sheet-tab flex items-center gap-2 p-3.5 min-h-[48px] rounded-2xl bg-amber-50 text-amber-900 font-bold">
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <button data-tab="roster" id="nav-roster-mob" class="hidden t-mob-sheet-tab flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-amber-50 text-amber-900 font-bold">
           <i data-lucide="user-check" class="w-4 h-4 shrink-0"></i> Class Roster
         </button>
-        <a href="/admin/index.html" id="nav-admin-mob" class="hidden flex items-center gap-2 p-3.5 min-h-[48px] rounded-2xl bg-rose-50 text-rose-800 font-bold">
+        <a href="/admin/index.html" id="nav-admin-mob" class="hidden flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-rose-50 text-rose-800 font-bold">
           <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i> Admin Core
         </a>
-        <a href="/dashboard/chat.html" class="flex items-center gap-2 p-3.5 min-h-[48px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
+        <a href="/dashboard/chat.html" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
           <i data-lucide="messages-square" class="w-4 h-4 shrink-0"></i> Class Chat
         </a>
-        <a href="/dashboard/qa.html" class="flex items-center gap-2 p-3.5 min-h-[48px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
+        <a href="/dashboard/qa.html" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
           <i data-lucide="message-circle-question" class="w-4 h-4 shrink-0"></i> Q&amp;A Forum
         </a>
-        <a href="/dashboard/index.html" class="flex items-center gap-2 p-3.5 min-h-[48px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
+        <a href="/dashboard/index.html" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
           <i data-lucide="eye" class="w-4 h-4 shrink-0"></i> Student Portal
         </a>
-        <a href="/guide.html#teacher-guide" class="flex items-center gap-2 p-3.5 min-h-[48px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
+        <a href="/guide.html#teacher-guide" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-[var(--md-surface-container)] font-semibold">
           <i data-lucide="book-marked" class="w-4 h-4 shrink-0"></i> Guide
         </a>
       </div>
@@ -437,11 +439,11 @@
 
   <!-- Lesson Modal -->
   <div id="lesson-modal" class="m3-modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
-    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-lg p-5 space-y-4 shadow-2xl max-h-[90dvh] overflow-y-auto modal-enter">
+    <div class="m3-modal-panel bg-white rounded-[24px] sm:rounded-[28px] w-full max-w-lg p-4 sm:p-5 space-y-3.5 shadow-2xl max-h-[88dvh] overflow-y-auto modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 id="lesson-modal-title" class="text-base font-extrabold">Publish Chapter Lesson</h3>
-        <button id="close-lesson-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-lesson-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="lesson-form" class="space-y-3 text-xs">
         <input type="hidden" id="les-id" value="">
@@ -486,7 +488,7 @@
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 id="t-note-modal-title" class="text-base font-extrabold">Upload Verified Note</h3>
-        <button id="close-t-note-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-t-note-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="t-note-form" class="space-y-3 text-xs">
         <input type="hidden" id="tn-edit-id" value="">
@@ -537,7 +539,7 @@
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 id="qz-modal-heading" class="text-base font-extrabold">Build 5-Min Auto-Graded MCQ Quiz</h3>
-        <button id="close-quiz-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-quiz-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="quiz-form" class="space-y-3 text-xs">
         <input type="hidden" id="qz-id" value="">
@@ -578,7 +580,7 @@
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 id="qr-title" class="text-base font-extrabold">Quiz Attempts &amp; Scores</h3>
-        <button id="close-qr-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-qr-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <div id="qr-list" class="space-y-2 text-xs"></div>
     </div>
@@ -590,7 +592,7 @@
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 id="hw-modal-heading" class="text-base font-extrabold">Assign Homework</h3>
-        <button id="close-hw-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-hw-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="hw-form" class="space-y-3 text-xs">
         <input type="hidden" id="hw-id" value="">

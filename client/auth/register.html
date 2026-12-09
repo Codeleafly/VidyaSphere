@@ -63,8 +63,8 @@
 
         <!-- Material 3 Segmented Role Selector -->
         <div class="inline-flex p-1 rounded-full bg-[var(--md-surface-container)] border border-[var(--md-outline)] shrink-0 self-start">
-          <button type="button" id="role-btn-student" class="px-4 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">Student</button>
-          <button type="button" id="role-btn-teacher" class="px-4 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Teacher</button>
+          <button type="button" id="role-btn-student" class="px-3.5 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">Student</button>
+          <button type="button" id="role-btn-teacher" class="px-3.5 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Teacher</button>
         </div>
       </div>
 
@@ -101,11 +101,11 @@
           <div class="space-y-1.5">
             <label class="block text-[11px] font-bold uppercase tracking-wider text-[var(--md-on-surface-variant)]">Teacher Role Type</label>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              <label id="t-type-card-subject" class="cursor-pointer p-3 min-h-[52px] rounded-2xl bg-white border-2 border-[var(--md-primary)] flex items-center gap-2.5 transition">
+              <label id="t-type-card-subject" class="cursor-pointer p-2.5 min-h-[44px] rounded-2xl bg-white border-2 border-[var(--md-primary)] flex items-center gap-2 transition">
                 <input type="radio" name="teacherType" value="subject" checked class="w-4 h-4">
                 <span><strong>Subject Teacher</strong><br><span class="text-[10px] text-slate-500">Teach multiple classes</span></span>
               </label>
-              <label id="t-type-card-class" class="cursor-pointer p-3 min-h-[52px] rounded-2xl bg-white border border-[var(--md-outline)] flex items-center gap-2.5 transition">
+              <label id="t-type-card-class" class="cursor-pointer p-2.5 min-h-[44px] rounded-2xl bg-white border border-[var(--md-outline)] flex items-center gap-2 transition">
                 <input type="radio" name="teacherType" value="class" class="w-4 h-4">
                 <span><strong>Class Teacher</strong><br><span class="text-[10px] text-slate-500">Approve class students &amp; tests</span></span>
               </label>
@@ -269,11 +269,11 @@
       studentFields.classList.toggle('hidden', isTeacher);
       teacherFields.classList.toggle('hidden', !isTeacher);
       btnStu.className = !isTeacher
-        ? 'px-4 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
-        : 'px-4 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
+        ? 'px-3.5 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
+        : 'px-3.5 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
       btnTch.className = isTeacher
-        ? 'px-4 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
-        : 'px-4 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
+        ? 'px-3.5 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
+        : 'px-3.5 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
       document.getElementById('fullName').placeholder = isTeacher ? 'e.g. Prof. Sunita Verma' : 'e.g. Aarav Patel';
     }
 
@@ -286,8 +286,8 @@
       r.addEventListener('change', (e) => {
         const isCls = e.target.value === 'class';
         document.getElementById('class-teacher-primary-row').classList.toggle('hidden', !isCls);
-        cardSub.className = `cursor-pointer p-3 min-h-[52px] rounded-2xl bg-white ${!isCls ? 'border-2 border-[var(--md-primary)]' : 'border border-[var(--md-outline)]'} flex items-center gap-2.5 transition`;
-        cardCls.className = `cursor-pointer p-3 min-h-[52px] rounded-2xl bg-white ${isCls ? 'border-2 border-[var(--md-primary)]' : 'border border-[var(--md-outline)]'} flex items-center gap-2.5 transition`;
+        cardSub.className = `cursor-pointer p-2.5 min-h-[44px] rounded-2xl bg-white ${!isCls ? 'border-2 border-[var(--md-primary)]' : 'border border-[var(--md-outline)]'} flex items-center gap-2 transition`;
+        cardCls.className = `cursor-pointer p-2.5 min-h-[44px] rounded-2xl bg-white ${isCls ? 'border-2 border-[var(--md-primary)]' : 'border border-[var(--md-outline)]'} flex items-center gap-2 transition`;
       });
     });
 

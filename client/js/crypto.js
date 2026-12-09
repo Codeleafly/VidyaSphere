@@ -237,15 +237,15 @@ async function showInlineBlobPreviewModal(objUrl, blob, { title = 'File Preview'
     modal.id = 'vs-file-preview-modal';
     modal.className = 'fixed inset-0 z-[75] bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-5';
     modal.innerHTML = `
-      <div class="bg-white rounded-[28px] w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-[var(--md-outline)] modal-enter">
-        <div class="px-5 py-3.5 border-b border-[var(--md-outline)] flex items-center justify-between gap-3 bg-[var(--md-surface-container)]">
-          <h3 id="vs-preview-modal-title" class="text-sm font-extrabold truncate"></h3>
-          <div class="flex items-center gap-2 shrink-0">
-            <a id="vs-preview-modal-open-tab" href="#" target="_blank" rel="noopener noreferrer" class="m3-btn-tonal px-3 py-1.5 text-xs inline-flex items-center gap-1">Open in New Tab</a>
-            <button type="button" id="vs-preview-modal-close" class="px-3 py-1.5 rounded-full bg-white border border-[var(--md-outline)] text-xs font-bold hover:bg-slate-100">Close</button>
+      <div class="bg-white rounded-[24px] sm:rounded-[28px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-[var(--md-outline)] modal-enter">
+        <div class="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-[var(--md-outline)] flex items-center justify-between gap-2 bg-[var(--md-surface-container)]">
+          <h3 id="vs-preview-modal-title" class="text-xs sm:text-sm font-extrabold truncate min-w-0"></h3>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <a id="vs-preview-modal-open-tab" href="#" target="_blank" rel="noopener noreferrer" class="m3-btn-tonal m3-btn-compact px-2.5 py-1 text-[11px] inline-flex items-center gap-1 whitespace-nowrap">Open in New Tab</a>
+            <button type="button" id="vs-preview-modal-close" class="min-h-[28px] px-2.5 py-1 rounded-full bg-white border border-[var(--md-outline)] text-[11px] font-bold hover:bg-slate-100 shrink-0">Close</button>
           </div>
         </div>
-        <div id="vs-preview-modal-body" class="p-3 sm:p-4 overflow-auto flex-1 bg-[var(--md-surface)]"></div>
+        <div id="vs-preview-modal-body" class="p-2.5 sm:p-4 overflow-auto flex-1 bg-[var(--md-surface)]"></div>
       </div>
     `;
     document.body.appendChild(modal);

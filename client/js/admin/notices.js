@@ -55,9 +55,9 @@ export async function loadAdminNotices() {
               <span>• ${escapeHtml(formatDate(ann.created_at))}</span>
             </p>
           </div>
-          <button class="delete-ann-btn shrink-0 min-h-[38px] px-4 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs flex items-center gap-1.5 transition"
+          <button class="delete-ann-btn shrink-0 min-h-[28px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] flex items-center gap-1 transition"
             data-id="${escapeHtml(ann.id)}" data-title="${escapeHtml(ann.title)}">
-            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+            <i data-lucide="trash-2" class="w-3 h-3"></i> Delete
           </button>
         </div>
       `;

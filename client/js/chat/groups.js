@@ -24,7 +24,7 @@ export async function loadGroupsList(openGroupId = null) {
       container.innerHTML = `
         <div class="text-center py-6 text-slate-400 space-y-2.5">
           <p class="text-[11px]">No study groups yet.</p>
-          <button id="create-first-group" class="m3-btn-tonal px-3.5 py-1.5 text-[11px]">
+          <button id="create-first-group" class="m3-btn-tonal m3-btn-compact px-3 py-1 text-[11px]">
             Create Study Group
           </button>
         </div>
@@ -47,7 +47,7 @@ export async function loadGroupsList(openGroupId = null) {
       const isActive = chatState.currentChatType === 'group' && chatState.currentGroupId === g.id;
 
       return `
-        <button class="group-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+        <button class="group-item min-h-[44px] w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between transition border ${
           isActive
             ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
             : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'
@@ -154,7 +154,7 @@ export function selectGroupConversation(data) {
 
   document.querySelectorAll('.group-item').forEach(b => {
     const active = b.dataset.groupId === data.groupId;
-    b.className = `group-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+    b.className = `group-item min-h-[44px] w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between transition border ${
       active
         ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
         : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'
@@ -172,14 +172,14 @@ function switchGroupModalTab(tab) {
   const panelAdd = document.getElementById('panel-group-add');
 
   if (tab === 'members') {
-    tabMembers.className = 'min-h-[38px] py-1.5 rounded-full bg-white text-[var(--md-primary)] shadow-sm transition';
-    tabAdd.className = 'min-h-[38px] py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
+    tabMembers.className = 'min-h-[32px] py-1 rounded-full bg-white text-[var(--md-primary)] shadow-sm transition';
+    tabAdd.className = 'min-h-[32px] py-1 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
     panelMembers.classList.remove('hidden');
     panelAdd.classList.add('hidden');
     panelAdd.classList.remove('flex');
   } else {
-    tabAdd.className = 'min-h-[38px] py-1.5 rounded-full bg-white text-[var(--md-primary)] shadow-sm transition flex items-center justify-center gap-1';
-    tabMembers.className = 'min-h-[38px] py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition';
+    tabAdd.className = 'min-h-[32px] py-1 rounded-full bg-white text-[var(--md-primary)] shadow-sm transition flex items-center justify-center gap-1';
+    tabMembers.className = 'min-h-[32px] py-1 rounded-full text-[var(--md-on-surface-variant)] transition';
     panelMembers.classList.add('hidden');
     panelAdd.classList.remove('hidden');
     panelAdd.classList.add('flex');
@@ -314,7 +314,7 @@ function renderGroupClassmateSelector(students) {
         : '<span class="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">Invited</span>';
     } else {
       actionButton = `
-        <button class="invite-classmate-btn m3-btn-tonal px-3 py-1 text-[10px] shrink-0"
+        <button class="invite-classmate-btn m3-btn-tonal m3-btn-compact px-2.5 py-0.5 text-[10px] shrink-0"
           data-user-id="${escapeHtml(s.id)}" data-user-name="${escapeHtml(s.full_name)}">
           + Invite
         </button>

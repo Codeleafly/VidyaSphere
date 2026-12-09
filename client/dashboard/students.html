@@ -22,31 +22,31 @@
 </head>
 <body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row vs-safe-pb w-full">
 
-  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
-    <div class="m3-tonal-box p-5 flex items-center justify-between gap-2 border border-[var(--md-outline)]">
+  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3 sm:p-5 lg:p-6 space-y-4">
+    <div class="m3-tonal-box p-4 sm:p-5 flex items-center justify-between gap-2 border border-[var(--md-outline)]">
       <div class="min-w-0">
-        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">School Directory</h1>
+        <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight">School Directory</h1>
         <p class="text-xs text-[var(--md-on-surface-variant)]">Verified active students, teachers &amp; admins</p>
       </div>
-      <span id="roster-count" class="text-xs font-bold bg-white border border-[var(--md-outline)] px-3 py-1.5 rounded-full tabular-nums shrink-0"></span>
+      <span id="roster-count" class="text-[11px] font-bold bg-white border border-[var(--md-outline)] px-2.5 py-1 rounded-full tabular-nums shrink-0"></span>
     </div>
 
-    <div class="m3-card p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 w-full">
+    <div class="m3-card p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2 w-full">
       <div class="relative">
         <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 pointer-events-none">
-          <i data-lucide="search" class="w-4 h-4"></i>
+          <i data-lucide="search" class="w-3.5 h-3.5"></i>
         </span>
         <input type="text" id="search-input"
-          class="m3-input w-full pl-9 pr-3 py-2 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-xs sm:text-sm"
+          class="m3-input w-full pl-9 pr-3 py-1.5 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-xs sm:text-sm"
           placeholder="Search name, @username, or roll #...">
       </div>
-      <select id="role-filter" class="m3-input px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
+      <select id="role-filter" class="m3-input px-3 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
         <option value="">All Members</option>
         <option value="student">Students</option>
         <option value="teacher">Teachers / Faculty</option>
         <option value="admin">Admins</option>
       </select>
-      <select id="class-filter" class="m3-input px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
+      <select id="class-filter" class="m3-input px-3 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
         <option value="">All Classes (1st - 12th)</option>
       </select>
     </div>
@@ -99,9 +99,9 @@
           const dmsBlocked = isTeacher && member.allow_student_dms === 0 && user?.role === 'student';
 
           return `
-            <div class="m3-card m3-card-interactive p-4 flex items-center justify-between gap-2.5 w-full break-words">
-              <div class="flex items-center gap-3 overflow-hidden flex-1 min-w-0">
-                <div class="w-11 h-11 rounded-2xl ${isAdmin ? 'bg-amber-100 text-amber-900' : (isTeacher ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]' : 'bg-[var(--md-surface-container)] text-[var(--md-primary)]')} font-extrabold flex items-center justify-center shrink-0 text-sm">
+            <div class="m3-card m3-card-interactive p-3.5 sm:p-4 flex items-center justify-between gap-2 w-full break-words">
+              <div class="flex items-center gap-2.5 overflow-hidden flex-1 min-w-0">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl ${isAdmin ? 'bg-amber-100 text-amber-900' : (isTeacher ? 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]' : 'bg-[var(--md-surface-container)] text-[var(--md-primary)]')} font-extrabold flex items-center justify-center shrink-0 text-sm">
                   ${escapeHtml(initial)}
                 </div>
                 <div class="overflow-hidden flex-1 min-w-0">
@@ -114,10 +114,10 @@
                 </div>
               </div>
               ${!isMe ? (dmsBlocked ? `
-                <span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px] shrink-0">DMs Off</span>
+                <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px] shrink-0">DMs Off</span>
               ` : `
-                <button type="button" class="dir-dm-btn m3-btn-tonal m3-btn-compact w-11 h-11 flex items-center justify-center shrink-0" title="Start Direct Chat" data-id="${escapeHtml(member.id)}">
-                  <i data-lucide="message-circle" class="w-4 h-4"></i>
+                <button type="button" class="dir-dm-btn m3-btn-tonal m3-btn-compact w-8 h-8 flex items-center justify-center shrink-0" title="Start Direct Chat" data-id="${escapeHtml(member.id)}">
+                  <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
                 </button>
               `) : ''}
             </div>

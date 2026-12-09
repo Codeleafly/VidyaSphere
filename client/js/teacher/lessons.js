@@ -106,8 +106,8 @@ export async function loadTeacherLessons(user) {
               ${resHref ? `<a href="${escapeHtml(resHref)}" target="_blank" rel="noopener noreferrer" class="text-emerald-700 hover:underline flex items-center gap-1"><i data-lucide="file-text" class="w-3.5 h-3.5"></i> PDF</a>` : ''}
             </div>
             <div class="flex items-center gap-1.5">
-              <button class="edit-les-btn min-h-[36px] px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-xs font-bold" data-id="${escapeHtml(les.id)}">Edit</button>
-              <button class="del-les-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold" data-id="${escapeHtml(les.id)}">Delete</button>
+              <button class="edit-les-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] font-bold" data-id="${escapeHtml(les.id)}">Edit</button>
+              <button class="del-les-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold" data-id="${escapeHtml(les.id)}">Delete</button>
             </div>
           </div>
         </article>
@@ -168,14 +168,14 @@ export async function loadTeacherNotes(user) {
           </div>
           <div class="pt-2.5 border-t border-[var(--md-outline)] flex items-center justify-between text-[11px] gap-2 flex-wrap">
             ${isDrive && driveHref
-              ? `<a href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-700 hover:underline py-1.5">Open Drive</a>`
-              : `<div class="flex items-center gap-2">
-                   <button type="button" class="preview-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-file-type="${escapeHtml(n.file_type || 'application/pdf')}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Preview</button>
-                   <button type="button" class="download-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] font-bold" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-file-type="${escapeHtml(n.file_type || 'application/pdf')}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Download</button>
+              ? `<a href="${escapeHtml(driveHref)}" target="_blank" rel="noopener noreferrer" class="font-bold text-emerald-700 hover:underline py-1">Open Drive</a>`
+              : `<div class="flex items-center gap-1.5">
+                   <button type="button" class="preview-tnote-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-file-type="${escapeHtml(n.file_type || 'application/pdf')}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Preview</button>
+                   <button type="button" class="download-tnote-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] font-bold" data-id="${escapeHtml(n.id)}" data-title="${escapeHtml(n.title)}" data-file-type="${escapeHtml(n.file_type || 'application/pdf')}" data-encrypted="${n.is_encrypted === 1 ? '1' : '0'}">Download</button>
                  </div>`}
             <div class="flex items-center gap-1.5">
-              <button type="button" class="edit-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 font-bold" data-id="${escapeHtml(n.id)}">Edit</button>
-              <button type="button" class="del-tnote-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" data-id="${escapeHtml(n.id)}">Delete</button>
+              <button type="button" class="edit-tnote-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 font-bold" data-id="${escapeHtml(n.id)}">Edit</button>
+              <button type="button" class="del-tnote-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold" data-id="${escapeHtml(n.id)}">Delete</button>
             </div>
           </div>
         </article>

@@ -24,7 +24,7 @@ export async function loadDmsList(openDmId = null) {
       container.innerHTML = `
         <div class="text-center py-6 px-2 text-slate-400 space-y-2.5">
           <p class="text-[11px]">No direct messages yet.</p>
-          <button id="start-first-dm" class="m3-btn-tonal px-3.5 py-1.5 text-[11px]">
+          <button id="start-first-dm" class="m3-btn-tonal m3-btn-compact px-3 py-1 text-[11px]">
             Find Member
           </button>
         </div>
@@ -41,7 +41,7 @@ export async function loadDmsList(openDmId = null) {
       const isActive = chatState.currentChatType === 'dm' && chatState.activeDmData?.dmId === dm.id;
 
       return `
-        <button class="dm-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+        <button class="dm-item min-h-[44px] w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between transition border ${
           isActive
             ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
             : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'
@@ -167,7 +167,7 @@ export function selectDmConversation(data) {
 
   document.querySelectorAll('.dm-item').forEach(b => {
     const active = b.dataset.dmId === rawDmId.replace('dm_', '');
-    b.className = `dm-item min-h-[52px] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition border ${
+    b.className = `dm-item min-h-[44px] w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between transition border ${
       active
         ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] border-transparent'
         : 'bg-transparent hover:bg-[var(--md-surface-container)] border-transparent'
@@ -256,7 +256,7 @@ export function renderStudentPicker(students) {
         </div>
         ${dmsDisabled
           ? `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 font-bold text-[10px] shrink-0">DMs Off</span>`
-          : `<button class="invite-student-btn m3-btn-tonal px-3.5 py-1.5 text-xs shrink-0"
+          : `<button class="invite-student-btn m3-btn-tonal m3-btn-compact px-3 py-1 text-[11px] shrink-0"
               data-user-id="${escapeHtml(s.id)}">
               Chat
             </button>`}

@@ -57,22 +57,22 @@
 
   <!-- Frosted Material You Top App Bar -->
   <header class="sticky top-0 z-40 glass border-b border-[var(--md-outline)]">
-    <div class="max-w-5xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2">
-      <a href="/index.html?landing=1" class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-2xl bg-[var(--md-primary)] flex items-center justify-center text-[var(--md-on-primary)] shadow-sm shrink-0">
-          <i data-lucide="graduation-cap" class="w-5 h-5"></i>
+    <div class="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+      <a href="/index.html?landing=1" class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-[var(--md-primary)] flex items-center justify-center text-[var(--md-on-primary)] shadow-sm shrink-0">
+          <i data-lucide="graduation-cap" class="w-4 h-4"></i>
         </div>
         <div class="min-w-0">
-          <span class="text-base sm:text-lg font-extrabold tracking-tight block leading-none truncate">VidyaSphere</span>
+          <span class="text-sm sm:text-lg font-extrabold tracking-tight block leading-none truncate">VidyaSphere</span>
           <span class="hidden sm:inline-block text-[11px] text-[var(--md-on-surface-variant)] font-semibold">Student &amp; Teacher Guide</span>
         </div>
       </a>
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 shrink-0">
         <div id="guide-theme-dots" class="hidden sm:flex items-center mr-1"></div>
-        <a href="/dashboard/index.html" class="m3-btn-tonal m3-btn-compact px-3.5 py-2 text-xs inline-flex items-center gap-1.5">
+        <a href="/dashboard/index.html" class="m3-btn-tonal m3-btn-compact px-3 py-1.5 text-xs inline-flex items-center gap-1">
           <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i> Portal
         </a>
-        <a href="/auth/login.html" class="m3-btn-primary m3-btn-compact px-4 py-2 text-xs inline-flex items-center">Sign In</a>
+        <a href="/auth/login.html" class="m3-btn-primary m3-btn-compact px-3.5 py-1.5 text-xs inline-flex items-center">Sign In</a>
       </div>
     </div>
   </header>
@@ -95,9 +95,9 @@
 
         <!-- Dual Guide Mode Segmented Switch -->
         <div class="inline-flex p-1 rounded-full bg-white border border-[var(--md-outline)] shrink-0 self-start shadow-sm">
-          <button type="button" data-guide-mode="all" class="guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">All</button>
-          <button type="button" data-guide-mode="student" class="guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Student Guide</button>
-          <button type="button" data-guide-mode="teacher" class="guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Teacher Guide</button>
+          <button type="button" data-guide-mode="all" class="guide-mode-btn px-3 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition">All</button>
+          <button type="button" data-guide-mode="student" class="guide-mode-btn px-3 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Student Guide</button>
+          <button type="button" data-guide-mode="teacher" class="guide-mode-btn px-3 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition">Teacher Guide</button>
         </div>
       </div>
 
@@ -280,8 +280,8 @@
       buttons.forEach(btn => {
         const active = btn.dataset.guideMode === mode;
         btn.className = active
-          ? 'guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
-          : 'guide-mode-btn px-3.5 min-h-[40px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
+          ? 'guide-mode-btn px-3 min-h-[32px] rounded-full text-xs font-bold bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition'
+          : 'guide-mode-btn px-3 min-h-[32px] rounded-full text-xs font-semibold text-[var(--md-on-surface-variant)] transition';
       });
       studentSec.classList.toggle('hidden', mode === 'teacher');
       teacherSec.classList.toggle('hidden', mode === 'student');

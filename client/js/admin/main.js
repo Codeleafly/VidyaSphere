@@ -227,8 +227,8 @@ function switchTab(tabId) {
     const active = btn.dataset.tab === tabId;
     if (pill) {
       pill.className = active
-        ? 'a-pill px-3 py-1 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
-        : 'a-pill px-3 py-1 rounded-full text-[var(--md-on-surface-variant)]';
+        ? 'a-pill px-3 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)]'
+        : 'a-pill px-3 py-0.5 rounded-full text-[var(--md-on-surface-variant)]';
     }
     if (label) label.className = active ? 'font-bold' : 'font-medium';
   });

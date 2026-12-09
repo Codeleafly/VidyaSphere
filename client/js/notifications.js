@@ -172,6 +172,44 @@ function getUnreadCount() {
   return state.items.filter(it => !readSet.has(it.id) && !isSelfItem(it)).length;
 }
 
+function syncBellCompactState(unreadCount = getUnreadCount()) {
+  const perm = getBrowserNotificationStatus();
+  const prefs = loadPrefs();
+  const isLiveOn = perm === 'granted' && prefs.alertsEnabled;
+  const needsPromptDot = perm === 'default' && unreadCount === 0;
+
+  document.querySelectorAll('[data-vs-notif-bell]').forEach(btn => {
+    btn.classList.toggle('w-7', isLiveOn);
+    btn.classList.toggle('h-7', isLiveOn);
+    btn.classList.toggle('w-8', !isLiveOn);
+    btn.classList.toggle('h-8', !isLiveOn);
+    btn.title = isLiveOn ? 'Notifications (Live On)' : 'Notifications';
+
+    const icon = btn.querySelector('svg, i[data-lucide="bell"]');
+    if (icon) {
+      icon.classList.toggle('w-3.5', isLiveOn);
+      icon.classList.toggle('h-3.5', isLiveOn);
+      icon.classList.toggle('w-4', !isLiveOn);
+      icon.classList.toggle('h-4', !isLiveOn);
+    }
+
+    const badge = btn.querySelector('[data-vs-notif-badge]');
+    if (badge) {
+      badge.classList.toggle('min-w-[14px]', isLiveOn);
+      badge.classList.toggle('h-[14px]', isLiveOn);
+      badge.classList.toggle('text-[8px]', isLiveOn);
+      badge.classList.toggle('min-w-[15px]', !isLiveOn);
+      badge.classList.toggle('h-[15px]', !isLiveOn);
+      badge.classList.toggle('text-[9px]', !isLiveOn);
+    }
+
+    const promptDot = btn.querySelector('[data-vs-notif-prompt-dot]');
+    if (promptDot) {
+      promptDot.classList.toggle('hidden', !needsPromptDot);
+    }
+  });
+}
+
 function updateBadgeUi() {
   const count = getUnreadCount();
   const label = count > 99 ? '99+' : String(count);
@@ -180,6 +218,7 @@ function updateBadgeUi() {
     badge.classList.toggle('hidden', count === 0);
     badge.classList.toggle('flex', count > 0);
   });
+  syncBellCompactState(count);
 }
 
 function fireBrowserNotification(item) {
@@ -339,45 +378,8 @@ export async function requestNotificationPermission() {
 }
 
 function renderPermissionBanner() {
-  const existing = document.getElementById('vs-notif-perm-banner');
-  const status = getBrowserNotificationStatus();
-  const prefs = loadPrefs();
-
-  if (status !== 'default' || prefs.bannerDismissed) {
-    existing?.remove();
-    return;
-  }
-
-  if (existing) return;
-
-  const banner = document.createElement('div');
-  banner.id = 'vs-notif-perm-banner';
-  banner.className = 'fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-4 right-4 md:right-auto md:max-w-sm z-[45] bg-white/95 backdrop-blur-xl border border-[var(--md-outline)] shadow-2xl rounded-[24px] p-3.5 flex items-center justify-between gap-3 modal-enter';
-  banner.innerHTML = `
-    <div class="flex items-center gap-3 min-w-0">
-      <div class="w-10 h-10 rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center shrink-0">
-        <i data-lucide="bell-ring" class="w-4 h-4"></i>
-      </div>
-      <div class="min-w-0">
-        <p class="text-xs font-extrabold text-[var(--md-on-surface)] leading-tight">Enable Live Alerts</p>
-        <p class="text-[11px] text-[var(--md-on-surface-variant)] truncate">Instant alerts for notices, exams &amp; chat</p>
-      </div>
-    </div>
-    <div class="flex items-center gap-1.5 shrink-0">
-      <button type="button" id="vs-banner-enable-btn" class="m3-btn-primary m3-btn-compact px-3.5 py-2 text-[11px]">Allow</button>
-      <button type="button" id="vs-banner-dismiss-btn" class="w-10 h-10 flex items-center justify-center rounded-full text-slate-400 hover:bg-slate-100" title="Dismiss" aria-label="Dismiss">
-        <i data-lucide="x" class="w-4 h-4"></i>
-      </button>
-    </div>
-  `;
-  document.body.appendChild(banner);
-  initIcons();
-
-  banner.querySelector('#vs-banner-enable-btn')?.addEventListener('click', requestNotificationPermission);
-  banner.querySelector('#vs-banner-dismiss-btn')?.addEventListener('click', () => {
-    savePrefs({ bannerDismissed: true });
-    banner.remove();
-  });
+  document.getElementById('vs-notif-perm-banner')?.remove();
+  syncBellCompactState();
 }
 
 function ensureDrawerDom() {
@@ -389,9 +391,9 @@ function ensureDrawerDom() {
   drawer.className = 'fixed inset-0 z-[70] bg-slate-900/45 backdrop-blur-sm hidden justify-end';
   drawer.innerHTML = `
     <div id="vs-notif-panel" class="w-full max-w-md bg-[var(--md-surface-card)] h-full shadow-2xl border-l border-[var(--md-outline)] flex flex-col drawer-enter">
-      <div class="px-4 sm:px-5 py-3.5 border-b border-[var(--md-outline)] flex items-center justify-between gap-2 shrink-0 glass">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-10 h-10 rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center shrink-0">
+      <div class="px-4 py-2.5 border-b border-[var(--md-outline)] flex items-center justify-between gap-2 shrink-0 glass">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center shrink-0">
             <i data-lucide="bell" class="w-4 h-4"></i>
           </div>
           <div class="min-w-0">
@@ -399,14 +401,14 @@ function ensureDrawerDom() {
             <p id="vs-notif-subtitle" class="text-[11px] text-[var(--md-on-surface-variant)] truncate">Live school &amp; class updates</p>
           </div>
         </div>
-        <button type="button" id="vs-notif-close" class="w-11 h-11 flex items-center justify-center rounded-full hover:bg-slate-200/70 text-slate-500 shrink-0" aria-label="Close notifications">
+        <button type="button" id="vs-notif-close" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-200/70 text-slate-500 shrink-0" aria-label="Close notifications">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <div id="vs-notif-controls" class="p-3.5 border-b border-[var(--md-outline)] space-y-2.5 shrink-0 bg-white"></div>
+      <div id="vs-notif-controls" class="p-3 border-b border-[var(--md-outline)] space-y-2 shrink-0 bg-white"></div>
 
-      <div id="vs-notif-list" class="flex-1 overflow-y-auto p-3.5 vs-safe-sheet-pb space-y-2.5 bg-[var(--md-surface)]"></div>
+      <div id="vs-notif-list" class="flex-1 overflow-y-auto p-3 vs-safe-sheet-pb space-y-2 bg-[var(--md-surface)]"></div>
     </div>
   `;
   document.body.appendChild(drawer);
@@ -440,53 +442,67 @@ function renderDrawerBody() {
   const perm = getBrowserNotificationStatus();
   const prefs = loadPrefs();
 
+  let topAlertBannerHtml = '';
   let alertControlHtml = '';
   if (perm === 'unsupported') {
-    alertControlHtml = `<span class="text-[11px] font-semibold text-slate-500">In-App Alerts Active</span>`;
+    alertControlHtml = `<span class="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">In-App On</span>`;
   } else if (perm === 'denied') {
-    alertControlHtml = `<span class="text-[10px] font-semibold text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full">Browser alerts blocked</span>`;
+    alertControlHtml = `<span class="text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full">Alerts Blocked</span>`;
   } else if (perm === 'default') {
-    alertControlHtml = `
-      <button type="button" id="vs-drawer-enable-alerts" class="m3-btn-primary m3-btn-compact px-3 py-1.5 text-[11px] inline-flex items-center gap-1.5">
-        <i data-lucide="bell-ring" class="w-3.5 h-3.5"></i> Enable Alerts
-      </button>
+    topAlertBannerHtml = `
+      <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--md-primary-container)]/55 border border-[var(--md-outline)]">
+        <div class="min-w-0">
+          <p class="text-[11px] font-extrabold text-[var(--md-on-surface)] leading-tight">Enable Live Alerts</p>
+          <p class="text-[10px] text-[var(--md-on-surface-variant)] truncate">Instant alerts for notices, exams &amp; chat</p>
+        </div>
+        <button type="button" id="vs-drawer-enable-alerts" class="m3-btn-primary m3-btn-compact px-3 py-1 text-[11px] inline-flex items-center gap-1 shrink-0">
+          <i data-lucide="bell-ring" class="w-3 h-3"></i> Allow
+        </button>
+      </div>
     `;
+    alertControlHtml = `<span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">Push Off</span>`;
   } else {
     alertControlHtml = `
-      <label class="inline-flex items-center gap-2 text-[11px] font-bold cursor-pointer select-none min-h-[36px]">
-        <input type="checkbox" id="vs-drawer-alerts-toggle" ${prefs.alertsEnabled ? 'checked' : ''} class="w-4 h-4 accent-[var(--md-primary)] rounded">
-        <span>Browser Popups</span>
-      </label>
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> Live On
+        </span>
+        <label class="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none">
+          <input type="checkbox" id="vs-drawer-alerts-toggle" ${prefs.alertsEnabled ? 'checked' : ''} class="w-3.5 h-3.5 accent-[var(--md-primary)] rounded">
+          <span>Popups</span>
+        </label>
+      </div>
     `;
   }
 
   if (controlsEl) {
     controlsEl.innerHTML = `
-      <div class="flex items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
+      ${topAlertBannerHtml}
+      <div class="flex items-center justify-between gap-2 flex-wrap px-2.5 py-1.5 rounded-xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
         <div class="flex items-center gap-2 flex-wrap">${alertControlHtml}</div>
-        <label class="inline-flex items-center gap-2 text-[11px] font-bold cursor-pointer select-none text-[var(--md-on-surface)] min-h-[36px]">
-          <input type="checkbox" id="vs-drawer-sound-toggle" ${prefs.soundEnabled ? 'checked' : ''} class="w-4 h-4 accent-[var(--md-primary)] rounded">
+        <label class="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none text-[var(--md-on-surface)]">
+          <input type="checkbox" id="vs-drawer-sound-toggle" ${prefs.soundEnabled ? 'checked' : ''} class="w-3.5 h-3.5 accent-[var(--md-primary)] rounded">
           <span>Toast &amp; Chime</span>
         </label>
       </div>
       <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-1.5 text-[11px] overflow-x-auto no-scrollbar py-0.5">
+        <div class="flex items-center gap-1 text-[11px] overflow-x-auto no-scrollbar">
           ${[
             { key: 'all', label: 'All' },
             { key: 'chat', label: 'Chat' },
             { key: 'announcement', label: 'Notices' },
             { key: 'academic', label: 'Study' },
           ].map(f => `
-            <button type="button" data-notif-filter="${f.key}" class="px-3 min-h-[36px] rounded-full font-bold transition shrink-0 ${
+            <button type="button" data-notif-filter="${f.key}" class="px-2.5 min-h-[28px] rounded-full font-bold transition shrink-0 ${
               state.filter === f.key
                 ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shadow-sm'
                 : 'bg-[var(--md-surface-container)] text-slate-600 hover:bg-slate-200/70'
             }">${f.label}</button>
           `).join('')}
         </div>
-        <div class="flex items-center gap-3 text-[11px] shrink-0">
-          <button type="button" id="vs-notif-mark-all" class="font-bold text-[var(--md-primary)] hover:underline py-1.5">Mark read</button>
-          <button type="button" id="vs-notif-clear-all" class="font-bold text-slate-500 hover:text-rose-600 py-1.5">Clear</button>
+        <div class="flex items-center gap-2.5 text-[11px] shrink-0">
+          <button type="button" id="vs-notif-mark-all" class="font-bold text-[var(--md-primary)] hover:underline py-1">Mark read</button>
+          <button type="button" id="vs-notif-clear-all" class="font-bold text-slate-500 hover:text-rose-600 py-1">Clear</button>
         </div>
       </div>
     `;
@@ -494,6 +510,7 @@ function renderDrawerBody() {
     controlsEl.querySelector('#vs-drawer-enable-alerts')?.addEventListener('click', requestNotificationPermission);
     controlsEl.querySelector('#vs-drawer-alerts-toggle')?.addEventListener('change', (e) => {
       savePrefs({ alertsEnabled: e.target.checked });
+      syncBellCompactState();
       showToast(e.target.checked ? 'Browser popup alerts enabled' : 'Browser popup alerts paused', 'info');
     });
     controlsEl.querySelector('#vs-drawer-sound-toggle')?.addEventListener('change', (e) => {
@@ -520,9 +537,9 @@ function renderDrawerBody() {
 
     if (filtered.length === 0) {
       listEl.innerHTML = `
-        <div class="p-10 text-center text-slate-400 space-y-2.5">
-          <div class="w-12 h-12 rounded-2xl bg-[var(--md-surface-container)] flex items-center justify-center mx-auto">
-            <i data-lucide="bell-off" class="w-6 h-6 opacity-50"></i>
+        <div class="p-8 text-center text-slate-400 space-y-2">
+          <div class="w-10 h-10 rounded-2xl bg-[var(--md-surface-container)] flex items-center justify-center mx-auto">
+            <i data-lucide="bell-off" class="w-5 h-5 opacity-50"></i>
           </div>
           <p class="text-xs font-bold text-slate-600">No notifications here yet</p>
           <p class="text-[11px]">New notices, exams, homework, notes &amp; chats will appear live.</p>
@@ -538,23 +555,23 @@ function renderDrawerBody() {
       const safeTarget = safeSameOriginUrl(it.url);
       return `
         <button type="button" data-notif-item-id="${escapeHtml(it.id)}" data-notif-url="${escapeHtml(safeTarget)}"
-          class="w-full text-left p-3.5 rounded-2xl border transition flex items-start gap-3 min-h-[56px] ${
+          class="w-full text-left p-2.5 rounded-2xl border transition flex items-start gap-2.5 min-h-[46px] ${
             isUnread
               ? 'bg-white border-[var(--md-primary)] shadow-sm'
               : 'bg-white/75 border-[var(--md-outline)] opacity-85 hover:opacity-100'
           }">
-          <div class="w-9 h-9 rounded-xl ${meta.badgeClass} flex items-center justify-center shrink-0 mt-0.5">
-            <i data-lucide="${escapeHtml(meta.icon)}" class="w-4 h-4"></i>
+          <div class="w-8 h-8 rounded-xl ${meta.badgeClass} flex items-center justify-center shrink-0 mt-0.5">
+            <i data-lucide="${escapeHtml(meta.icon)}" class="w-3.5 h-3.5"></i>
           </div>
           <div class="flex-1 min-w-0 space-y-0.5">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${meta.badgeClass}">${escapeHtml(meta.label)}</span>
+              <span class="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${meta.badgeClass}">${escapeHtml(meta.label)}</span>
               <span class="text-[10px] text-slate-400 tabular-nums shrink-0">${escapeHtml(formatDateTime(it.createdAt))}</span>
             </div>
             <p class="text-xs font-extrabold text-[var(--md-on-surface)] leading-snug line-clamp-1">${escapeHtml(it.title)}</p>
             ${it.body ? `<p class="text-[11px] text-[var(--md-on-surface-variant)] line-clamp-2">${escapeHtml(it.body)}</p>` : ''}
           </div>
-          ${isUnread ? `<span class="w-2.5 h-2.5 rounded-full bg-[var(--md-primary)] shrink-0 mt-2"></span>` : ''}
+          ${isUnread ? `<span class="w-2 h-2 rounded-full bg-[var(--md-primary)] shrink-0 mt-1.5"></span>` : ''}
         </button>
       `;
     }).join('');
@@ -691,9 +708,10 @@ export function bindNotificationBellButtons() {
 export function renderNotificationBellHtml({ className = '' } = {}) {
   return `
     <button type="button" data-vs-notif-bell title="Notifications" aria-label="Notifications"
-      class="relative w-11 h-11 flex items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-primary)] transition shrink-0 ${className}">
+      class="relative w-8 h-8 flex items-center justify-center rounded-full text-[var(--md-on-surface-variant)] hover:bg-[var(--md-surface-container-high)] hover:text-[var(--md-primary)] transition shrink-0 overflow-visible ${className}">
       <i data-lucide="bell" class="w-4 h-4"></i>
-      <span data-vs-notif-badge class="hidden absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold items-center justify-center tabular-nums shadow-sm">0</span>
+      <span data-vs-notif-badge class="hidden absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold items-center justify-center tabular-nums shadow-sm pointer-events-none leading-none">0</span>
+      <span data-vs-notif-prompt-dot class="hidden absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-500 ring-1 ring-white pointer-events-none"></span>
     </button>
   `;
 }
