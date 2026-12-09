@@ -5,7 +5,7 @@
  * - /api/teacher/exams*: Class Teachers (scoped to assigned Class) & Admins (any Class)
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, safeDecodeParam } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
@@ -160,8 +160,8 @@ export async function handleExamsRoutes(request, env, path, method, ctx = null) 
     }
   }
 
-  // PUT /api/admin/exams/:id OR PUT /api/teacher/exams/:id
-  if ((path.startsWith('/api/admin/exams/') || path.startsWith('/api/teacher/exams/')) && method === 'PUT') {
+  // PUT / PATCH /api/admin/exams/:id OR /api/teacher/exams/:id
+  if ((path.startsWith('/api/admin/exams/') || path.startsWith('/api/teacher/exams/')) && (method === 'PUT' || method === 'PATCH')) {
     const isTeacherEndpoint = path.startsWith('/api/teacher/');
     const auth = await authenticate(request, env, isTeacherEndpoint ? ['teacher', 'admin'] : ['admin']);
     if (auth.error) return auth.error;
@@ -171,7 +171,7 @@ export async function handleExamsRoutes(request, env, path, method, ctx = null) 
       return errorResponse('Forbidden: Only Class Teachers can edit class unit tests.', 403);
     }
 
-    const examId = path.replace(isTeacherEndpoint ? '/api/teacher/exams/' : '/api/admin/exams/', '').trim();
+    const examId = safeDecodeParam(path.replace(isTeacherEndpoint ? '/api/teacher/exams/' : '/api/admin/exams/', '').replace(/\/+$/, '').trim());
     if (!examId || examId.includes('/')) return errorResponse('Invalid exam ID', 400);
     try {
       const existing = await env.DB.prepare(`SELECT * FROM exams WHERE id = ?`).bind(examId).first();
@@ -184,25 +184,23 @@ export async function handleExamsRoutes(request, env, path, method, ctx = null) 
       }
 
       const body = await request.json();
-      const {
-        title,
-        className = existing.class_name,
-        subject,
-        examDate,
-        startTime = '',
-        endTime = '',
-        roomOrHall = '',
-        syllabus = '',
-        driveLink = ''
-      } = body;
+      const title = body.title !== undefined ? body.title : existing.title;
+      const className = body.className !== undefined ? body.className : existing.class_name;
+      const subject = body.subject !== undefined ? body.subject : existing.subject;
+      const examDate = body.examDate !== undefined ? body.examDate : existing.exam_date;
+      const startTime = body.startTime !== undefined ? body.startTime : (existing.start_time || '');
+      const endTime = body.endTime !== undefined ? body.endTime : (existing.end_time || '');
+      const roomOrHall = body.roomOrHall !== undefined ? body.roomOrHall : (existing.room_or_hall || '');
+      const syllabus = body.syllabus !== undefined ? body.syllabus : (existing.syllabus || '');
+      const driveLink = body.driveLink !== undefined ? body.driveLink : (existing.drive_link || '');
 
-      if (!title || !subject || !examDate) {
+      if (!String(title || '').trim() || !String(subject || '').trim() || !String(examDate || '').trim()) {
         return errorResponse('Exam title, subject, and date are required', 400);
       }
 
-      const finalClassName = (isTeacherEndpoint && !isAdminActor) ? auth.user.className : className.trim();
-      if (isTeacherEndpoint && !isAdminActor && body.className && body.className.trim() !== auth.user.className) {
-        return errorResponse(`Forbidden: Cannot move test outside ${auth.user.className}.`, 403);
+      const finalClassName = (isTeacherEndpoint && !isAdminActor) ? auth.user.className : String(className || '').trim();
+      if (isTeacherEndpoint && !isAdminActor && body.className && String(body.className).trim() !== auth.user.className) {
+        return errorResponse(`Forbidden: Class Teachers can only move/edit tests within ${auth.user.className}.`, 403);
       }
 
       const urlCheck = validateHttpUrl(driveLink);
@@ -225,14 +223,14 @@ export async function handleExamsRoutes(request, env, path, method, ctx = null) 
             updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
       `).bind(
-        title.trim(),
+        String(title).trim(),
         finalClassName,
-        subject.trim(),
-        examDate.trim(),
-        startTime.trim(),
-        endTime.trim(),
-        roomOrHall.trim(),
-        syllabus.trim(),
+        String(subject).trim(),
+        String(examDate).trim(),
+        String(startTime || '').trim(),
+        String(endTime || '').trim(),
+        String(roomOrHall || '').trim(),
+        String(syllabus || '').trim(),
         cleanDriveLink,
         examId
       ).run();

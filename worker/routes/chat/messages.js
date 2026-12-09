@@ -2,7 +2,7 @@
  * Chat Messages, Replies, Emoji Reactions, Pinning & Lossless Gzip Attachments Routes
  */
 
-import { errorResponse, successResponse, corsHeaders } from '../../utils/response.js';
+import { errorResponse, successResponse, corsHeaders, safeDecodeParam } from '../../utils/response.js';
 import { compressData, decompressData, toUint8Array, decodeBase64Strict, buildContentDisposition } from '../../utils/compression.js';
 import {
   validateEncryptedMetadata,
@@ -11,6 +11,8 @@ import {
   assembleChatAttachmentBytes,
   storeBinaryChunks,
   streamRawRepoFile,
+  findArchivedChatMessage,
+  saveUpdatedChatArchive,
 } from '../../utils/githubStorage.js';
 import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
@@ -110,6 +112,91 @@ async function findChatAttachmentMessage(env, msgId) {
   } catch {
     return null;
   }
+}
+
+function toSqliteTimestamp(isoOrSql) {
+  if (!isoOrSql) return new Date().toISOString().slice(0, 19).replace('T', ' ');
+  return String(isoOrSql).trim().replace('T', ' ').replace(/\.\d{3}Z?$/, '').replace(/Z$/, '');
+}
+
+async function authorizeMessagePin(env, authUser, msg) {
+  if (msg.channel.startsWith('dm_')) {
+    const access = await verifyChannelReadAccess(env, msg.channel, authUser);
+    return access.error || null;
+  }
+  if (msg.channel.startsWith('grp_')) {
+    const grpId = msg.channel.replace('grp_', '');
+    const member = await env.DB.prepare(
+      `SELECT role, invite_status FROM group_members WHERE group_id = ? AND user_id = ?`
+    ).bind(grpId, authUser.id).first();
+    if (!member || member.invite_status !== 'accepted') {
+      return errorResponse('Forbidden: You are not a member of this group', 403);
+    }
+    if (member.role !== 'admin' && authUser.role !== 'teacher' && authUser.role !== 'admin') {
+      return errorResponse('Forbidden: Only group admins or faculty can pin group messages', 403);
+    }
+    return null;
+  }
+  const allowed = authUser.role === 'admin' || canTeacherModerateChannel(authUser, msg.channel);
+  if (!allowed) {
+    return errorResponse('Forbidden: Only Admins or Teachers assigned to this channel can pin messages here', 403);
+  }
+  return null;
+}
+
+async function authorizeMessageDelete(env, authUser, msg) {
+  const isSelf = msg.sender_id === authUser.id;
+  const isViewerRoot = authUser.isRootAdmin || authUser.username === 'admin';
+  const isViewerAdmin = authUser.role === 'admin';
+  let senderUsername = msg.sender_username || '';
+  let senderRole = msg.sender_role || '';
+  let senderIsRootFlag = msg.sender_is_root_admin === 1 || msg.is_root_admin === 1;
+  if (!senderUsername && msg.sender_id) {
+    const prof = await env.DB.prepare(`SELECT username, role, is_root_admin FROM profiles WHERE id = ?`).bind(msg.sender_id).first().catch(() => null);
+    if (prof) {
+      senderUsername = prof.username;
+      senderRole = prof.role;
+      senderIsRootFlag = prof.is_root_admin === 1;
+    }
+  }
+  const isSenderRoot = senderIsRootFlag || senderUsername === 'admin';
+  const isSenderAdmin = isSenderRoot || senderRole === 'admin';
+
+  if (msg.channel.startsWith('dm_')) {
+    if (!isSelf) return errorResponse('Forbidden: Personal direct messages are strictly private', 403);
+    return null;
+  }
+  if (msg.channel.startsWith('grp_')) {
+    const grpId = msg.channel.replace('grp_', '');
+    const member = await env.DB.prepare(
+      `SELECT role, invite_status FROM group_members WHERE group_id = ? AND user_id = ?`
+    ).bind(grpId, authUser.id).first();
+
+    if (!member || member.invite_status !== 'accepted') {
+      return errorResponse('Forbidden: Study group conversations are private to members', 403);
+    }
+    const isGroupModerator = member.role === 'admin' || isViewerAdmin;
+    if (!isSelf) {
+      if (!isGroupModerator) return errorResponse('Forbidden: You can only delete your own messages', 403);
+      if (isSenderRoot && !isViewerRoot) {
+        return errorResponse('Forbidden: Secondary Admins cannot delete Lead Root Admin messages', 403);
+      }
+    }
+    return null;
+  }
+  if (!isSelf) {
+    const canTeacherMod = canTeacherModerateChannel(authUser, msg.channel);
+    if (!isViewerAdmin && !canTeacherMod) {
+      return errorResponse('Forbidden: You can only delete your own messages', 403);
+    }
+    if (isSenderRoot && !isViewerRoot) {
+      return errorResponse('Forbidden: Secondary Admins cannot delete Lead Root Admin messages', 403);
+    }
+    if (!isViewerAdmin && isSenderAdmin) {
+      return errorResponse('Forbidden: Teachers cannot delete Administrator messages', 403);
+    }
+  }
+  return null;
 }
 
 export async function handleMessageRoutes(request, env, path, method, ctx = null) {
@@ -348,11 +435,17 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
       let replyPreviewObj = null;
       let replyPreviewJson = null;
       if (replyToId) {
-        const parent = await env.DB.prepare(
+        let parent = await env.DB.prepare(
           `SELECT m.id, m.content, m.channel, p.full_name as sender_name
            FROM messages m LEFT JOIN profiles p ON m.sender_id = p.id
            WHERE m.id = ?`
         ).bind(replyToId).first();
+        if (!parent) {
+          const archivedParent = await findArchivedChatMessage(env, replyToId, {
+            matchChannels: channel.startsWith('dm_') ? [channel, channel.replace(/^dm_/, '')] : [channel],
+          });
+          if (archivedParent?.message) parent = archivedParent.message;
+        }
         const parentChannel = parent ? (parent.channel.startsWith('dm_') ? parseDmId(parent.channel) : parent.channel) : null;
         if (parent && parentChannel === channel) {
           replyPreviewObj = {
@@ -481,16 +574,22 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     }
   }
 
-  // POST /api/chat/messages/:id/react - Toggle emoji reaction
+  // POST /api/chat/messages/:id/react - Toggle emoji reaction (D1 or archived)
   if (path.startsWith('/api/chat/messages/') && path.endsWith('/react') && method === 'POST') {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
     const parts = path.split('/');
-    const msgId = parts.length === 6 ? parts[4] : '';
+    const msgId = parts.length === 6 ? safeDecodeParam(parts[4]) : '';
     if (!msgId) return errorResponse('Invalid message ID', 400);
-    const existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
-    if (!existing) return errorResponse('Message not found', 404);
+
+    let existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
+    let archivedHit = null;
+    if (!existing) {
+      archivedHit = await findArchivedChatMessage(env, msgId);
+      if (!archivedHit) return errorResponse('Message not found', 404);
+      existing = archivedHit.message;
+    }
 
     const access = await verifyChannelReadAccess(env, existing.channel, auth.user);
     if (access.error) return access.error;
@@ -503,9 +602,13 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
       }
 
       let reactions = {};
-      try {
-        reactions = existing.reactions_json ? JSON.parse(existing.reactions_json) : {};
-      } catch { reactions = {}; }
+      if (archivedHit) {
+        reactions = (existing.reactions && typeof existing.reactions === 'object') ? { ...existing.reactions } : {};
+      } else {
+        try {
+          reactions = existing.reactions_json ? JSON.parse(existing.reactions_json) : {};
+        } catch { reactions = {}; }
+      }
 
       const list = Array.isArray(reactions[emoji]) ? [...reactions[emoji]] : [];
       const idx = list.indexOf(auth.user.id);
@@ -520,9 +623,22 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
         delete reactions[emoji];
       }
 
-      await env.DB.prepare(
-        `UPDATE messages SET reactions_json = ? WHERE id = ?`
-      ).bind(JSON.stringify(reactions), msgId).run();
+      if (archivedHit) {
+        archivedHit.payload.messages[archivedHit.messageIndex] = {
+          ...existing,
+          reactions,
+        };
+        await saveUpdatedChatArchive(
+          env,
+          archivedHit.archive,
+          archivedHit.payload,
+          `chore(chat): update reaction on archived message ${msgId}`
+        );
+      } else {
+        await env.DB.prepare(
+          `UPDATE messages SET reactions_json = ? WHERE id = ?`
+        ).bind(JSON.stringify(reactions), msgId).run();
+      }
 
       const targetUsers = await getTargetUsersForChannel(env, existing.channel);
       broadcastChatEvent({
@@ -538,34 +654,59 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     }
   }
 
-  // PUT /api/chat/messages/:id
-  if (path.startsWith('/api/chat/messages/') && !path.includes('/attachments') && !path.endsWith('/pin') && !path.endsWith('/react') && method === 'PUT') {
+  // PUT / PATCH /api/chat/messages/:id (D1 or archived)
+  if (path.startsWith('/api/chat/messages/') && !path.includes('/attachments') && !path.endsWith('/pin') && !path.endsWith('/react') && (method === 'PUT' || method === 'PATCH')) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const parts = path.split('/');
-    const msgId = parts.length === 5 ? parts[4] : '';
+    const cleanPath = path.replace(/\/+$/, '');
+    const parts = cleanPath.split('/');
+    const msgId = parts.length === 5 ? safeDecodeParam(parts[4]) : '';
     if (!msgId) return errorResponse('Invalid message ID', 400);
 
     try {
       const body = await request.json();
       const { content } = body;
 
-      if (!content || !content.trim()) {
+      if (!content || !String(content).trim()) {
         return errorResponse('Updated message content cannot be empty', 400);
       }
 
-      const existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
-      if (!existing) return errorResponse('Message not found', 404);
+      let existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
+      let archivedHit = null;
+      if (!existing) {
+        archivedHit = await findArchivedChatMessage(env, msgId);
+        if (!archivedHit) return errorResponse('Message not found', 404);
+        existing = archivedHit.message;
+      }
+
+      const access = await verifyChannelReadAccess(env, existing.channel, auth.user);
+      if (access.error) return access.error;
 
       if (existing.sender_id !== auth.user.id) {
         return errorResponse('Forbidden: You can only edit your own messages', 403);
       }
 
-      const trimmed = content.trim();
-      await env.DB.prepare(`
-        UPDATE messages SET content = ?, is_edited = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?
-      `).bind(trimmed, msgId).run();
+      const trimmed = String(content).trim();
+      if (archivedHit) {
+        const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+        archivedHit.payload.messages[archivedHit.messageIndex] = {
+          ...existing,
+          content: trimmed,
+          is_edited: 1,
+          updated_at: nowIso,
+        };
+        await saveUpdatedChatArchive(
+          env,
+          archivedHit.archive,
+          archivedHit.payload,
+          `chore(chat): edit archived message ${msgId}`
+        );
+      } else {
+        await env.DB.prepare(`
+          UPDATE messages SET content = ?, is_edited = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+        `).bind(trimmed, msgId).run();
+      }
 
       const targetUsers = await getTargetUsersForChannel(env, existing.channel);
       broadcastChatEvent({
@@ -582,36 +723,86 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     }
   }
 
-  // POST /api/chat/messages/:id/pin - Pin/Unpin message (Admins, Scoped Teachers, Group Admins, or DM participants)
+  // POST /api/chat/messages/:id/pin - Pin/Unpin message (D1 or archived)
   if (path.startsWith('/api/chat/messages/') && path.endsWith('/pin') && method === 'POST') {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
     const parts = path.split('/');
-    const msgId = parts.length === 6 ? parts[4] : '';
+    const msgId = parts.length === 6 ? safeDecodeParam(parts[4]) : '';
     if (!msgId) return errorResponse('Invalid message ID', 400);
-    const existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
-    if (!existing) return errorResponse('Message not found', 404);
 
-    if (existing.channel.startsWith('dm_')) {
-      const access = await verifyChannelReadAccess(env, existing.channel, auth.user);
-      if (access.error) return access.error;
-    } else if (existing.channel.startsWith('grp_')) {
-      const grpId = existing.channel.replace('grp_', '');
-      const member = await env.DB.prepare(
-        `SELECT role, invite_status FROM group_members WHERE group_id = ? AND user_id = ?`
-      ).bind(grpId, auth.user.id).first();
-      if (!member || member.invite_status !== 'accepted') {
-        return errorResponse('Forbidden: You are not a member of this group', 403);
+    let existing = await env.DB.prepare(`SELECT * FROM messages WHERE id = ?`).bind(msgId).first();
+    let archivedHit = null;
+    if (!existing) {
+      archivedHit = await findArchivedChatMessage(env, msgId);
+      if (!archivedHit) return errorResponse('Message not found', 404);
+      existing = archivedHit.message;
+    }
+
+    const pinErr = await authorizeMessagePin(env, auth.user, existing);
+    if (pinErr) return pinErr;
+
+    if (archivedHit) {
+      // Restore archived message to D1 with is_pinned = 1 so it stays pinned and appears in pinned bar
+      let attKeys = null;
+      if (existing.has_attachment === 1) {
+        attKeys = await env.DB.prepare(
+          `SELECT enc_key, enc_iv, github_asset_id, release_asset_url, storage_state FROM chat_attachment_index WHERE message_id = ?`
+        ).bind(msgId).first().catch(() => null);
       }
-      if (member.role !== 'admin' && auth.user.role !== 'teacher' && auth.user.role !== 'admin') {
-        return errorResponse('Forbidden: Only group admins or faculty can pin group messages', 403);
-      }
-    } else {
-      const allowed = auth.user.role === 'admin' || canTeacherModerateChannel(auth.user, existing.channel);
-      if (!allowed) {
-        return errorResponse('Forbidden: Only Admins or Teachers assigned to this channel can pin messages here', 403);
-      }
+      const replyPreviewJson = existing.replyPreview ? JSON.stringify(existing.replyPreview) : null;
+      const reactionsJson = existing.reactions ? JSON.stringify(existing.reactions) : '{}';
+
+      await env.DB.prepare(`
+        INSERT OR REPLACE INTO messages (
+          id, sender_id, channel, content, is_edited, is_pinned, pinned_by,
+          reply_to_id, reply_preview, reactions_json,
+          has_attachment, attachment_name, attachment_type, attachment_size,
+          is_encrypted, enc_key, enc_iv, storage_state, github_asset_id, release_asset_url,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).bind(
+        existing.id,
+        existing.sender_id,
+        existing.channel,
+        existing.content,
+        existing.is_edited ? 1 : 0,
+        auth.user.id,
+        existing.reply_to_id || null,
+        replyPreviewJson,
+        reactionsJson,
+        existing.has_attachment ? 1 : 0,
+        existing.attachment_name || null,
+        existing.attachment_type || null,
+        existing.attachment_size || 0,
+        existing.is_encrypted ? 1 : 0,
+        attKeys?.enc_key || null,
+        attKeys?.enc_iv || null,
+        attKeys?.storage_state || existing.storage_state || 'none',
+        attKeys?.github_asset_id || existing.github_asset_id || null,
+        attKeys?.release_asset_url || existing.release_asset_url || null,
+        toSqliteTimestamp(existing.created_at),
+        toSqliteTimestamp(existing.updated_at || existing.created_at)
+      ).run();
+
+      archivedHit.payload.messages.splice(archivedHit.messageIndex, 1);
+      await saveUpdatedChatArchive(
+        env,
+        archivedHit.archive,
+        archivedHit.payload,
+        `chore(chat): pin & restore archived message ${msgId}`
+      );
+
+      const targetUsers = await getTargetUsersForChannel(env, existing.channel);
+      broadcastChatEvent({
+        type: 'message_pinned',
+        channel: existing.channel,
+        id: msgId,
+        isPinned: true,
+      }, targetUsers);
+
+      return successResponse({ id: msgId, isPinned: true }, 'Message pinned!');
     }
 
     const nextPinned = existing.is_pinned === 1 ? 0 : 1;
@@ -630,79 +821,60 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     return successResponse({ id: msgId, isPinned: nextPinned === 1 }, nextPinned === 1 ? 'Message pinned!' : 'Message unpinned');
   }
 
-  // DELETE /api/chat/messages/:id
+  // DELETE /api/chat/messages/:id (D1 or archived)
   if (path.startsWith('/api/chat/messages/') && !path.includes('/attachments') && !path.endsWith('/pin') && !path.endsWith('/react') && method === 'DELETE') {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const parts = path.split('/');
-    const msgId = parts.length === 5 ? parts[4] : '';
+    const cleanPath = path.replace(/\/+$/, '');
+    const parts = cleanPath.split('/');
+    const msgId = parts.length === 5 ? safeDecodeParam(parts[4]) : '';
     if (!msgId) return errorResponse('Invalid message ID', 400);
 
     try {
-      const existing = await env.DB.prepare(`
+      let existing = await env.DB.prepare(`
         SELECT m.*, p.username as sender_username, p.role as sender_role, p.is_root_admin as sender_is_root_admin
         FROM messages m
         JOIN profiles p ON m.sender_id = p.id
         WHERE m.id = ?
       `).bind(msgId).first();
-      if (!existing) return errorResponse('Message not found', 404);
+      let archivedHit = null;
 
-      const isSelf = existing.sender_id === auth.user.id;
-      const isViewerRoot = auth.user.isRootAdmin || auth.user.username === 'admin';
-      const isViewerAdmin = auth.user.role === 'admin';
-      const isSenderRoot = existing.sender_is_root_admin === 1 || existing.sender_username === 'admin';
-      const isSenderAdmin = isSenderRoot || existing.sender_role === 'admin';
+      if (!existing) {
+        archivedHit = await findArchivedChatMessage(env, msgId);
+        if (!archivedHit) return errorResponse('Message not found', 404);
+        existing = archivedHit.message;
+      }
 
-      // Personal 1-on-1 DMs are strictly private: even Lead Admin cannot moderate someone else's DM
-      if (existing.channel.startsWith('dm_')) {
-        if (!isSelf) {
-          return errorResponse('Forbidden: Personal direct messages are strictly private', 403);
-        }
-      } else if (existing.channel.startsWith('grp_')) {
-        const grpId = existing.channel.replace('grp_', '');
-        const member = await env.DB.prepare(
-          `SELECT role, invite_status FROM group_members WHERE group_id = ? AND user_id = ?`
-        ).bind(grpId, auth.user.id).first();
+      const delErr = await authorizeMessageDelete(env, auth.user, existing);
+      if (delErr) return delErr;
 
-        if (!member || member.invite_status !== 'accepted') {
-          return errorResponse('Forbidden: Study group conversations are private to members', 403);
-        }
+      let assetIdToDelete = existing.github_asset_id || null;
+      if (!assetIdToDelete && existing.has_attachment === 1) {
+        const idxRow = await env.DB.prepare(`SELECT github_asset_id FROM chat_attachment_index WHERE message_id = ?`).bind(msgId).first().catch(() => null);
+        if (idxRow?.github_asset_id) assetIdToDelete = idxRow.github_asset_id;
+      }
+      if (assetIdToDelete) {
+        await deleteGitHubAsset(env, assetIdToDelete);
+      }
 
-        const isGroupModerator = member.role === 'admin' || isViewerAdmin;
-        if (!isSelf) {
-          if (!isGroupModerator) {
-            return errorResponse('Forbidden: You can only delete your own messages', 403);
-          }
-          if (isSenderRoot && !isViewerRoot) {
-            return errorResponse('Forbidden: Secondary Admins cannot delete Lead Root Admin messages', 403);
-          }
-        }
+      if (archivedHit) {
+        archivedHit.payload.messages.splice(archivedHit.messageIndex, 1);
+        await saveUpdatedChatArchive(
+          env,
+          archivedHit.archive,
+          archivedHit.payload,
+          `chore(chat): delete archived message ${msgId}`
+        );
+        await env.DB.prepare(`DELETE FROM chat_attachment_index WHERE message_id = ?`).bind(msgId).run().catch(() => {});
       } else {
-        // Public school / class / subject channels
-        if (!isSelf) {
-          const canTeacherMod = canTeacherModerateChannel(auth.user, existing.channel);
-          if (!isViewerAdmin && !canTeacherMod) {
-            return errorResponse('Forbidden: You can only delete your own messages', 403);
-          }
-          if (isSenderRoot && !isViewerRoot) {
-            return errorResponse('Forbidden: Secondary Admins cannot delete Lead Root Admin messages', 403);
-          }
-          if (!isViewerAdmin && isSenderAdmin) {
-            return errorResponse('Forbidden: Teachers cannot delete Administrator messages', 403);
-          }
-        }
+        await env.DB.batch([
+          env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id = ?`).bind(msgId),
+          env.DB.prepare(`DELETE FROM message_attachments WHERE message_id = ?`).bind(msgId),
+          env.DB.prepare(`DELETE FROM chat_attachment_index WHERE message_id = ?`).bind(msgId),
+          env.DB.prepare(`DELETE FROM messages WHERE id = ?`).bind(msgId)
+        ]);
       }
-
-      if (existing.github_asset_id) {
-        await deleteGitHubAsset(env, existing.github_asset_id);
-      }
-
-      await env.DB.batch([
-        env.DB.prepare(`DELETE FROM message_attachment_chunks WHERE message_id = ?`).bind(msgId),
-        env.DB.prepare(`DELETE FROM message_attachments WHERE message_id = ?`).bind(msgId),
-        env.DB.prepare(`DELETE FROM messages WHERE id = ?`).bind(msgId)
-      ]);
 
       const targetUsers = await getTargetUsersForChannel(env, existing.channel);
       broadcastChatEvent({
@@ -722,7 +894,8 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const archiveId = path.split('/')[4];
+    const archiveId = safeDecodeParam(path.split('/')[4]);
+    if (!archiveId) return errorResponse('Invalid archive ID', 400);
     const archive = await env.DB.prepare(`SELECT * FROM chat_archives WHERE id = ?`).bind(archiveId).first();
     if (!archive) return errorResponse('Chat archive not found', 404);
 
@@ -754,7 +927,8 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const msgId = path.split('/')[4];
+    const msgId = safeDecodeParam(path.split('/')[4]);
+    if (!msgId) return errorResponse('Invalid message ID', 400);
     const msg = await findChatAttachmentMessage(env, msgId);
     if (!msg || msg.has_attachment !== 1) return errorResponse('Attachment message not found or expired', 404);
 
@@ -781,7 +955,8 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const msgId = path.split('/')[4];
+    const msgId = safeDecodeParam(path.split('/')[4]);
+    if (!msgId) return errorResponse('Invalid message ID', 400);
     const msg = await findChatAttachmentMessage(env, msgId);
     if (!msg) return errorResponse('Attachment message not found or expired', 404);
 

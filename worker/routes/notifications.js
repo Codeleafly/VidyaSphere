@@ -58,103 +58,14 @@ export async function handleNotificationRoutes(request, env, path, method) {
     const sinceClause = (col) => (sinceIso ? ` AND datetime(${col}) > datetime(?)` : '');
     const sinceParam = sinceIso ? [sinceIso] : [];
 
-    // 1. Announcements
     const annCls = buildClassFilter(isAdmin, allowedClasses, 'a.target_class', ['all', 'All Classes']);
-    const annPromise = env.DB.prepare(`
-      SELECT a.id, a.title, a.content, a.priority, a.target_class, a.author_id,
-             strftime('%Y-%m-%dT%H:%M:%SZ', a.created_at) as created_at
-      FROM announcements a
-      WHERE ((a.expires_at IS NOT NULL AND datetime(a.expires_at) > datetime('now'))
-             OR (a.expires_at IS NULL AND datetime(a.created_at) >= datetime('now', '-30 days')))
-        ${annCls.clause}
-        ${sinceClause('a.created_at')}
-      ORDER BY a.created_at DESC
-      LIMIT 10
-    `).bind(...annCls.params, ...sinceParam).all().catch(() => ({ results: [] }));
-
-    // 2. Exams & Unit Tests
     const examCls = buildClassFilter(isAdmin, allowedClasses, 'e.class_name', ['all', 'All Classes']);
-    const examPromise = env.DB.prepare(`
-      SELECT e.id, e.title, e.subject, e.class_name, e.exam_date, e.start_time, e.exam_type, e.created_by,
-             strftime('%Y-%m-%dT%H:%M:%SZ', e.created_at) as created_at
-      FROM exams e
-      WHERE (e.exam_date >= date('now') OR datetime(e.created_at) >= datetime('now', '-14 days'))
-        ${examCls.clause}
-        ${sinceClause('e.created_at')}
-      ORDER BY e.created_at DESC
-      LIMIT 10
-    `).bind(...examCls.params, ...sinceParam).all().catch(() => ({ results: [] }));
-
-    // 3. Homework
     const hwCls = buildClassFilter(isAdmin, allowedClasses, 'h.class_name', []);
-    const hwPromise = env.DB.prepare(`
-      SELECT h.id, h.title, h.subject, h.class_name, h.due_date, h.teacher_id,
-             strftime('%Y-%m-%dT%H:%M:%SZ', h.created_at) as created_at
-      FROM homework h
-      WHERE 1=1
-        ${hwCls.clause}
-        ${sinceClause('h.created_at')}
-      ORDER BY h.created_at DESC
-      LIMIT 10
-    `).bind(...hwCls.params, ...sinceParam).all().catch(() => ({ results: [] }));
-
-    // 4. Lessons
     const lesCls = buildClassFilter(isAdmin, allowedClasses, 'l.class_name', []);
-    const lesPromise = env.DB.prepare(`
-      SELECT l.id, l.title, l.subject, l.class_name, l.chapter, l.teacher_id,
-             strftime('%Y-%m-%dT%H:%M:%SZ', l.created_at) as created_at
-      FROM lessons l
-      WHERE 1=1
-        ${lesCls.clause}
-        ${sinceClause('l.created_at')}
-      ORDER BY l.created_at DESC
-      LIMIT 10
-    `).bind(...lesCls.params, ...sinceParam).all().catch(() => ({ results: [] }));
-
-    // 5. Published Quizzes
     const qzCls = buildClassFilter(isAdmin, allowedClasses, 'q.class_name', []);
-    const qzPromise = env.DB.prepare(`
-      SELECT q.id, q.title, q.subject, q.class_name, q.teacher_id,
-             strftime('%Y-%m-%dT%H:%M:%SZ', q.created_at) as created_at
-      FROM quizzes q
-      WHERE q.is_published = 1
-        ${qzCls.clause}
-        ${sinceClause('q.created_at')}
-      ORDER BY q.created_at DESC
-      LIMIT 10
-    `).bind(...qzCls.params, ...sinceParam).all().catch(() => ({ results: [] }));
-
-    // 6. Approved Notes
     const noteCls = buildClassFilter(isAdmin, allowedClasses, 'n.class_name', []);
-    const notePromise = env.DB.prepare(`
-      SELECT n.id, n.title, n.subject, n.class_name, n.chapter, n.uploader_id,
-             strftime('%Y-%m-%dT%H:%M:%SZ', n.created_at) as created_at
-      FROM notes n
-      WHERE n.moderation_status = 'approved'
-        AND (n.expires_at IS NULL OR datetime(n.expires_at) > datetime('now'))
-        ${noteCls.clause}
-        ${sinceClause('n.created_at')}
-      ORDER BY n.created_at DESC
-      LIMIT 10
-    `).bind(...noteCls.params, ...sinceParam).all().catch(() => ({ results: [] }));
-
-    // 7. Q&A Answers (excluding self)
     const qaCls = buildClassFilter(isAdmin, allowedClasses, 'q.class_name', []);
-    const qaPromise = env.DB.prepare(`
-      SELECT a.id, a.answer_text, a.author_id, q.title as question_title, q.class_name,
-             strftime('%Y-%m-%dT%H:%M:%SZ', a.created_at) as created_at,
-             p.full_name as author_name
-      FROM answers a
-      JOIN questions q ON a.question_id = q.id
-      LEFT JOIN profiles p ON a.author_id = p.id
-      WHERE a.author_id != ?
-        ${qaCls.clause}
-        ${sinceClause('a.created_at')}
-      ORDER BY a.created_at DESC
-      LIMIT 8
-    `).bind(user.id, ...qaCls.params, ...sinceParam).all().catch(() => ({ results: [] }));
 
-    // 8. Chat Messages (excluding self; scoped to public hubs, class hubs, accepted DMs & groups)
     let classChatClause = '';
     const classChatParams = [];
     if (isAdmin) {
@@ -165,51 +76,145 @@ export async function handleNotificationRoutes(request, env, path, method) {
       classChatParams.push(...allowedClassChannels);
     }
 
-    const chatPromise = env.DB.prepare(`
-      SELECT m.id, m.sender_id, m.channel, m.content,
-             strftime('%Y-%m-%dT%H:%M:%SZ', m.created_at) as created_at,
-             p.full_name as sender_name
-      FROM messages m
-      LEFT JOIN profiles p ON m.sender_id = p.id
-      WHERE m.sender_id != ?
-        AND (
-          m.channel IN ('school', 'academics', 'sports')
-          ${classChatClause}
-          OR EXISTS (
-            SELECT 1 FROM direct_chats dc
-            WHERE (dc.user1_id = ? OR dc.user2_id = ?)
-              AND dc.status = 'accepted'
-              AND (m.channel = dc.id OR m.channel = 'dm_' || dc.id)
-          )
-          OR EXISTS (
-            SELECT 1 FROM group_members gm
-            WHERE gm.user_id = ?
-              AND gm.invite_status = 'accepted'
-              AND m.channel = 'grp_' || gm.group_id
-          )
-        )
-        ${sinceClause('m.created_at')}
-      ORDER BY m.created_at DESC
-      LIMIT 12
-    `).bind(
-      user.id,
-      ...classChatParams,
-      user.id,
-      user.id,
-      user.id,
-      ...sinceParam
-    ).all().catch(() => ({ results: [] }));
+    // Use env.DB.batch (1 Worker->D1 roundtrip) instead of compound UNION ALL to avoid Cloudflare D1 compound SELECT limits
+    const feedStatements = [
+      // 0: Announcements
+      env.DB.prepare(`
+        SELECT a.id, a.title, a.content, a.target_class, a.author_id,
+               strftime('%Y-%m-%dT%H:%M:%SZ', a.created_at) as created_at
+        FROM announcements a
+        WHERE ((a.expires_at IS NOT NULL AND datetime(a.expires_at) > datetime('now'))
+               OR (a.expires_at IS NULL AND datetime(a.created_at) >= datetime('now', '-30 days')))
+          ${annCls.clause}
+          ${sinceClause('a.created_at')}
+        ORDER BY a.created_at DESC
+        LIMIT 10
+      `).bind(...annCls.params, ...sinceParam),
 
-    const [annRes, examRes, hwRes, lesRes, qzRes, noteRes, qaRes, chatRes] = await Promise.all([
-      annPromise,
-      examPromise,
-      hwPromise,
-      lesPromise,
-      qzPromise,
-      notePromise,
-      qaPromise,
-      chatPromise,
-    ]);
+      // 1: Exams & Unit Tests
+      env.DB.prepare(`
+        SELECT e.id, e.title, e.subject, e.class_name, e.exam_date, e.start_time, e.exam_type, e.created_by,
+               strftime('%Y-%m-%dT%H:%M:%SZ', e.created_at) as created_at
+        FROM exams e
+        WHERE (e.exam_date >= date('now') OR datetime(e.created_at) >= datetime('now', '-14 days'))
+          ${examCls.clause}
+          ${sinceClause('e.created_at')}
+        ORDER BY e.created_at DESC
+        LIMIT 10
+      `).bind(...examCls.params, ...sinceParam),
+
+      // 2: Homework
+      env.DB.prepare(`
+        SELECT h.id, h.title, h.subject, h.class_name, h.due_date, h.teacher_id,
+               strftime('%Y-%m-%dT%H:%M:%SZ', h.created_at) as created_at
+        FROM homework h
+        WHERE 1=1
+          ${hwCls.clause}
+          ${sinceClause('h.created_at')}
+        ORDER BY h.created_at DESC
+        LIMIT 10
+      `).bind(...hwCls.params, ...sinceParam),
+
+      // 3: Lessons
+      env.DB.prepare(`
+        SELECT l.id, l.title, l.subject, l.class_name, l.chapter, l.teacher_id,
+               strftime('%Y-%m-%dT%H:%M:%SZ', l.created_at) as created_at
+        FROM lessons l
+        WHERE 1=1
+          ${lesCls.clause}
+          ${sinceClause('l.created_at')}
+        ORDER BY l.created_at DESC
+        LIMIT 10
+      `).bind(...lesCls.params, ...sinceParam),
+
+      // 4: Published Quizzes
+      env.DB.prepare(`
+        SELECT q.id, q.title, q.subject, q.class_name, q.teacher_id,
+               strftime('%Y-%m-%dT%H:%M:%SZ', q.created_at) as created_at
+        FROM quizzes q
+        WHERE q.is_published = 1
+          ${qzCls.clause}
+          ${sinceClause('q.created_at')}
+        ORDER BY q.created_at DESC
+        LIMIT 10
+      `).bind(...qzCls.params, ...sinceParam),
+
+      // 5: Approved Notes
+      env.DB.prepare(`
+        SELECT n.id, n.title, n.subject, n.class_name, n.chapter, n.uploader_id,
+               strftime('%Y-%m-%dT%H:%M:%SZ', n.created_at) as created_at
+        FROM notes n
+        WHERE n.moderation_status = 'approved'
+          AND (n.expires_at IS NULL OR datetime(n.expires_at) > datetime('now'))
+          ${noteCls.clause}
+          ${sinceClause('n.created_at')}
+        ORDER BY n.created_at DESC
+        LIMIT 10
+      `).bind(...noteCls.params, ...sinceParam),
+
+      // 6: Q&A Answers (excluding self)
+      env.DB.prepare(`
+        SELECT a.id, a.answer_text, a.author_id, q.title as question_title, q.class_name,
+               strftime('%Y-%m-%dT%H:%M:%SZ', a.created_at) as created_at,
+               p.full_name as author_name
+        FROM answers a
+        JOIN questions q ON a.question_id = q.id
+        LEFT JOIN profiles p ON a.author_id = p.id
+        WHERE a.author_id != ?
+          ${qaCls.clause}
+          ${sinceClause('a.created_at')}
+        ORDER BY a.created_at DESC
+        LIMIT 8
+      `).bind(user.id, ...qaCls.params, ...sinceParam),
+
+      // 7: Chat Messages (excluding self; scoped to public hubs, class hubs, accepted DMs & groups)
+      env.DB.prepare(`
+        SELECT m.id, m.sender_id, m.channel, m.content,
+               strftime('%Y-%m-%dT%H:%M:%SZ', m.created_at) as created_at,
+               p.full_name as sender_name
+        FROM messages m
+        LEFT JOIN profiles p ON m.sender_id = p.id
+        WHERE m.sender_id != ?
+          AND (
+            m.channel IN ('school', 'academics', 'sports')
+            ${classChatClause}
+            OR EXISTS (
+              SELECT 1 FROM direct_chats dc
+              WHERE (dc.user1_id = ? OR dc.user2_id = ?)
+                AND dc.status = 'accepted'
+                AND (m.channel = dc.id OR m.channel = 'dm_' || dc.id)
+            )
+            OR EXISTS (
+              SELECT 1 FROM group_members gm
+              WHERE gm.user_id = ?
+                AND gm.invite_status = 'accepted'
+                AND m.channel = 'grp_' || gm.group_id
+            )
+          )
+          ${sinceClause('m.created_at')}
+        ORDER BY m.created_at DESC
+        LIMIT 12
+      `).bind(
+        user.id,
+        ...classChatParams,
+        user.id,
+        user.id,
+        user.id,
+        ...sinceParam
+      ),
+    ];
+
+    let batchResults;
+    try {
+      batchResults = await env.DB.batch(feedStatements);
+      if (!Array.isArray(batchResults) || batchResults.some(r => !r || !Array.isArray(r.results))) {
+        throw new Error('Batch did not return result sets');
+      }
+    } catch {
+      batchResults = await Promise.all(feedStatements.map(s => s.all().catch(() => ({ results: [] }))));
+    }
+
+    const [annRes, examRes, hwRes, lesRes, qzRes, noteRes, qaRes, chatRes] = batchResults;
 
     const items = [];
 

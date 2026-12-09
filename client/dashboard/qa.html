@@ -62,10 +62,11 @@
     <div class="m3-modal-panel bg-white rounded-[24px] sm:rounded-[28px] w-full max-w-lg p-4 sm:p-5 space-y-3 shadow-2xl overflow-y-auto max-h-[88dvh] modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
-        <h3 class="text-base font-extrabold">Ask a Question</h3>
+        <h3 id="ask-modal-title" class="text-base font-extrabold">Ask a Question</h3>
         <button id="close-ask-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="ask-form" class="space-y-3">
+        <input type="hidden" id="ask-edit-id" value="">
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Question Title</label>
           <input type="text" id="ask-title" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="e.g. How to solve quadratic equations by factoring?">
@@ -84,7 +85,7 @@
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Problem Details</label>
           <textarea id="ask-desc" rows="3" required class="m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="Explain what steps you tried..."></textarea>
         </div>
-        <button type="submit" class="m3-btn-primary w-full py-3 text-xs sm:text-sm">Post Question</button>
+        <button type="submit" id="ask-submit-btn" class="m3-btn-primary w-full py-3 text-xs sm:text-sm">Post Question</button>
       </form>
     </div>
   </div>
@@ -96,6 +97,7 @@
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)] shrink-0 gap-2">
         <span id="detail-subject-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] truncate"></span>
         <div class="flex items-center gap-1.5 shrink-0">
+          <button id="edit-question-btn" class="hidden min-h-[28px] px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-[11px]">Edit</button>
           <button id="delete-question-btn" class="hidden min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">Delete</button>
           <button id="close-detail-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
@@ -137,9 +139,22 @@
     const statusFilter = document.getElementById('qa-status-filter');
     const askModal = document.getElementById('ask-modal');
     const detailModal = document.getElementById('detail-modal');
+    const editQuestionBtn = document.getElementById('edit-question-btn');
     const delQuestionBtn = document.getElementById('delete-question-btn');
     let currentQuestionId = null;
     let currentQuestionAuthorId = null;
+    let currentQuestionData = null;
+
+    function ensureSelectOption(selectEl, val) {
+      if (!selectEl || !val) return;
+      if (!Array.from(selectEl.options).some(o => o.value === val)) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = val;
+        selectEl.appendChild(opt);
+      }
+      selectEl.value = val;
+    }
 
     SUBJECT_LIST.forEach(s => {
       subjectFilter.innerHTML += `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`;
@@ -150,10 +165,24 @@
       document.getElementById('ask-class').innerHTML += `<option value="${escapeHtml(c)}" ${c === (user?.className || 'Class 10') ? 'selected' : ''}>${escapeHtml(c)}</option>`;
     });
 
-    const closeAsk = () => { askModal.classList.add('hidden'); askModal.classList.remove('flex'); };
+    const closeAsk = () => {
+      askModal.classList.add('hidden');
+      askModal.classList.remove('flex');
+      document.getElementById('ask-edit-id').value = '';
+      document.getElementById('ask-modal-title').textContent = 'Ask a Question';
+      document.getElementById('ask-submit-btn').textContent = 'Post Question';
+    };
     const closeDetail = () => { detailModal.classList.add('hidden'); detailModal.classList.remove('flex'); };
 
-    document.getElementById('open-ask-btn').addEventListener('click', () => { askModal.classList.remove('hidden'); askModal.classList.add('flex'); });
+    document.getElementById('open-ask-btn').addEventListener('click', () => {
+      document.getElementById('ask-form').reset();
+      document.getElementById('ask-edit-id').value = '';
+      document.getElementById('ask-modal-title').textContent = 'Ask a Question';
+      document.getElementById('ask-submit-btn').textContent = 'Post Question';
+      if (user?.className) ensureSelectOption(document.getElementById('ask-class'), user.className);
+      askModal.classList.remove('hidden');
+      askModal.classList.add('flex');
+    });
     document.getElementById('close-ask-modal').addEventListener('click', closeAsk);
     document.getElementById('close-detail-modal').addEventListener('click', closeDetail);
     bindModalBackdropAndEsc(askModal, closeAsk);
@@ -205,6 +234,21 @@
       }
     }
 
+    editQuestionBtn?.addEventListener('click', () => {
+      if (!currentQuestionData) return;
+      const q = currentQuestionData;
+      document.getElementById('ask-edit-id').value = q.id;
+      document.getElementById('ask-title').value = q.title || '';
+      ensureSelectOption(document.getElementById('ask-subject'), q.subject || '');
+      ensureSelectOption(document.getElementById('ask-class'), q.class_name || '');
+      document.getElementById('ask-desc').value = q.description || '';
+      document.getElementById('ask-modal-title').textContent = 'Edit Question';
+      document.getElementById('ask-submit-btn').textContent = 'Save Question';
+      closeDetail();
+      askModal.classList.remove('hidden');
+      askModal.classList.add('flex');
+    });
+
     delQuestionBtn?.addEventListener('click', async () => {
       if (!currentQuestionId || !confirm('Delete this question and all answers?')) return;
       try {
@@ -224,8 +268,11 @@
         const q = res.question;
         const answers = res.answers || [];
         currentQuestionAuthorId = q.author_id;
+        currentQuestionData = q;
 
-        delQuestionBtn.classList.toggle('hidden', !(user && (user.id === q.author_id || user.role === 'admin')));
+        const canManageQuestion = !!(user && (user.id === q.author_id || user.role === 'admin'));
+        editQuestionBtn?.classList.toggle('hidden', !canManageQuestion);
+        delQuestionBtn.classList.toggle('hidden', !canManageQuestion);
         document.getElementById('detail-subject-badge').textContent = `${q.subject} • ${q.class_name}`;
         document.getElementById('detail-title').textContent = q.title;
         document.getElementById('detail-meta').textContent = `Asked by ${q.author_name || 'Member'} on ${formatDate(q.created_at)}`;
@@ -242,7 +289,7 @@
             const canAccept = user && (user.id === currentQuestionAuthorId || user.role === 'admin') && !isAccepted;
             const canDeleteAns = user && (user.id === ans.author_id || user.role === 'admin');
             return `
-              <div class="p-3.5 rounded-2xl border ${isAccepted ? 'bg-emerald-50/70 border-emerald-300' : (isEndorsed ? 'bg-sky-50/70 border-sky-200' : 'bg-white border-[var(--md-outline)]')} space-y-1.5 break-words">
+              <div class="qa-answer-card p-3.5 rounded-2xl border ${isAccepted ? 'bg-emerald-50/70 border-emerald-300' : (isEndorsed ? 'bg-sky-50/70 border-sky-200' : 'bg-white border-[var(--md-outline)]')} space-y-1.5 break-words">
                 <div class="flex items-center justify-between flex-wrap gap-1.5">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="font-bold text-xs">${escapeHtml(ans.author_name || 'Peer')}</span>
@@ -254,10 +301,18 @@
                     ${isAccepted ? '<span class="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full inline-flex items-center gap-1"><i data-lucide="check" class="w-3 h-3"></i> Accepted</span>' : ''}
                     ${canAccept ? `<button class="accept-btn text-xs text-[var(--md-primary)] hover:underline font-bold py-1" data-ans-id="${escapeHtml(ans.id)}">Mark Accepted</button>` : ''}
                     ${isFaculty ? `<button class="endorse-btn text-xs text-sky-700 hover:underline font-bold py-1" data-ans-id="${escapeHtml(ans.id)}" data-endorsed="${isEndorsed}">${isEndorsed ? 'Un-endorse' : 'Endorse'}</button>` : ''}
+                    ${canDeleteAns ? `<button class="edit-ans-btn text-xs text-slate-600 hover:underline font-bold py-1" data-ans-id="${escapeHtml(ans.id)}">Edit</button>` : ''}
                     ${canDeleteAns ? `<button class="del-ans-btn text-xs text-rose-600 hover:underline font-bold py-1" data-ans-id="${escapeHtml(ans.id)}">Delete</button>` : ''}
                   </div>
                 </div>
-                <p class="text-xs sm:text-sm text-[var(--md-on-surface-variant)] whitespace-pre-line leading-relaxed">${escapeHtml(ans.answer_text)}</p>
+                <p class="ans-text-body text-xs sm:text-sm text-[var(--md-on-surface-variant)] whitespace-pre-line leading-relaxed">${escapeHtml(ans.answer_text)}</p>
+                <div class="ans-edit-box hidden space-y-2 pt-1">
+                  <textarea class="ans-edit-input m3-input w-full p-2.5 rounded-xl border border-[var(--md-outline)] text-xs" rows="2">${escapeHtml(ans.answer_text)}</textarea>
+                  <div class="flex justify-end gap-1.5">
+                    <button type="button" class="ans-edit-cancel px-3 py-1 rounded-full bg-slate-100 text-[11px] font-bold">Cancel</button>
+                    <button type="button" class="ans-edit-save m3-btn-primary m3-btn-compact px-3 py-1 text-[11px]" data-ans-id="${escapeHtml(ans.id)}">Save</button>
+                  </div>
+                </div>
               </div>
             `;
           }).join('');
@@ -293,6 +348,45 @@
             });
           });
 
+          answersContainer.querySelectorAll('.edit-ans-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const card = btn.closest('.qa-answer-card');
+              card?.querySelector('.ans-text-body')?.classList.add('hidden');
+              card?.querySelector('.ans-edit-box')?.classList.remove('hidden');
+            });
+          });
+
+          answersContainer.querySelectorAll('.ans-edit-cancel').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const card = btn.closest('.qa-answer-card');
+              card?.querySelector('.ans-edit-box')?.classList.add('hidden');
+              card?.querySelector('.ans-text-body')?.classList.remove('hidden');
+            });
+          });
+
+          answersContainer.querySelectorAll('.ans-edit-save').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              const card = btn.closest('.qa-answer-card');
+              const txt = card?.querySelector('.ans-edit-input')?.value.trim() || '';
+              if (!txt) { showToast('Answer text cannot be empty', 'warning'); return; }
+              try {
+                btn.disabled = true;
+                await apiRequest(`/qa/answers/${encodeURIComponent(btn.dataset.ansId)}`, {
+                  method: 'PUT',
+                  body: { answerText: txt }
+                });
+                showToast('Answer updated!', 'success');
+                openQuestionDetail(currentQuestionId);
+              } catch (err) {
+                showToast(err.message, 'error');
+                btn.disabled = false;
+              }
+            });
+          });
+
           answersContainer.querySelectorAll('.del-ans-btn').forEach(btn => {
             btn.addEventListener('click', async (e) => {
               e.stopPropagation();
@@ -322,20 +416,33 @@
       const submitBtn = e.target.querySelector('button[type="submit"]');
       if (submitBtn?.disabled) return;
       if (submitBtn) submitBtn.disabled = true;
+      const editId = document.getElementById('ask-edit-id')?.value.trim() || '';
+      const payload = {
+        title: document.getElementById('ask-title').value.trim(),
+        subject: document.getElementById('ask-subject').value,
+        className: document.getElementById('ask-class').value,
+        description: document.getElementById('ask-desc').value.trim(),
+      };
       try {
-        await apiRequest('/qa/questions', {
-          method: 'POST',
-          body: {
-            title: document.getElementById('ask-title').value.trim(),
-            subject: document.getElementById('ask-subject').value,
-            className: document.getElementById('ask-class').value,
-            description: document.getElementById('ask-desc').value.trim(),
-          },
-        });
-        showToast('Question posted!', 'success');
-        closeAsk();
-        e.target.reset();
-        loadQuestions();
+        if (editId) {
+          await apiRequest(`/qa/questions/${encodeURIComponent(editId)}`, {
+            method: 'PUT',
+            body: payload,
+          });
+          showToast('Question updated!', 'success');
+          closeAsk();
+          loadQuestions();
+          openQuestionDetail(editId);
+        } else {
+          await apiRequest('/qa/questions', {
+            method: 'POST',
+            body: payload,
+          });
+          showToast('Question posted!', 'success');
+          closeAsk();
+          e.target.reset();
+          loadQuestions();
+        }
       } catch (err) {
         showToast(err.message, 'error');
       } finally {

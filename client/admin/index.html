@@ -335,8 +335,15 @@
         <p class="text-xs text-[var(--md-on-surface-variant)]">Post circulars (holiday, exam, urgent, general). Notices auto-delete after 30 days or anytime manually.</p>
       </div>
 
-      <div class="m3-card p-5 sm:p-6 max-w-2xl">
+      <div class="m3-card p-5 sm:p-6 max-w-2xl space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 id="ann-form-heading" class="text-sm font-extrabold">Publish Official Circular</h3>
+          <button type="button" id="ann-cancel-edit-btn" class="hidden text-xs text-rose-600 font-bold bg-rose-50 px-3 py-1.5 rounded-full">
+            Cancel Edit
+          </button>
+        </div>
         <form id="create-ann-form" class="space-y-4">
+          <input type="hidden" id="ann-edit-id" value="">
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Notice Title</label>
             <input type="text" id="ann-title" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-sm" placeholder="e.g. Science Practical Examinations Schedule">
@@ -368,7 +375,7 @@
             <textarea id="ann-content" rows="4" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-sm" placeholder="Enter complete notice text..."></textarea>
           </div>
 
-          <button type="submit" class="m3-btn-primary px-6 py-2.5 text-sm">
+          <button type="submit" id="ann-submit-btn" class="m3-btn-primary px-6 py-2.5 text-sm">
             Publish Official Circular
           </button>
         </form>

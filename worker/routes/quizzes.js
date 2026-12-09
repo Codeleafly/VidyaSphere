@@ -4,7 +4,7 @@
  * - Enforces UNIQUE(quiz_id, student_id) single-attempt ledger
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, safeDecodeParam } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { sanitizeProfileRow } from '../utils/teacherScope.js';
@@ -318,12 +318,13 @@ export async function handleQuizzesRoutes(request, env, path, method, ctx = null
     });
   }
 
-  // PUT /api/quizzes/:id - Author teacher or admin updates quiz
-  if (path.startsWith('/api/quizzes/') && method === 'PUT') {
+  // PUT / PATCH /api/quizzes/:id - Author teacher or admin updates quiz
+  if (path.startsWith('/api/quizzes/') && (method === 'PUT' || method === 'PATCH')) {
     const auth = await authenticate(request, env, ['teacher', 'admin']);
     if (auth.error) return auth.error;
 
-    const quizId = path.replace('/api/quizzes/', '').trim();
+    const quizId = safeDecodeParam(path.replace('/api/quizzes/', '').replace(/\/+$/, '').trim());
+    if (!quizId || quizId.includes('/')) return errorResponse('Invalid quiz ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM quizzes WHERE id = ?`).bind(quizId).first();
     if (!existing) return errorResponse('Quiz not found', 404);
 
@@ -337,12 +338,19 @@ export async function handleQuizzesRoutes(request, env, path, method, ctx = null
       const check = sanitizeQuizQuestions(questions);
       if (check.error) return errorResponse(check.error, 400);
 
+      const cleanTitle = String(body.title ?? existing.title).trim();
+      const cleanClass = String(body.className ?? existing.class_name).trim();
+      const cleanSubject = String(body.subject ?? existing.subject).trim();
+      if (!cleanTitle || !cleanClass || !cleanSubject) {
+        return errorResponse('Quiz title, className, and subject are required', 400);
+      }
+
       await env.DB.prepare(
         `UPDATE quizzes SET title = ?, class_name = ?, subject = ?, chapter = ?, questions_json = ?, is_published = ? WHERE id = ?`
       ).bind(
-        String(body.title ?? existing.title).trim(),
-        String(body.className ?? existing.class_name).trim(),
-        String(body.subject ?? existing.subject).trim(),
+        cleanTitle,
+        cleanClass,
+        cleanSubject,
         String(body.chapter ?? existing.chapter).trim(),
         JSON.stringify(check.questions),
         body.isPublished !== undefined ? (body.isPublished ? 1 : 0) : existing.is_published,

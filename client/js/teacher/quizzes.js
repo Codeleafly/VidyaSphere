@@ -46,13 +46,24 @@ function addQuestionBlock(defaults = null) {
   container.appendChild(block);
 }
 
+function ensureSelectOption(selectEl, val) {
+  if (!selectEl || !val) return;
+  if (!Array.from(selectEl.options).some(o => o.value === val)) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = val;
+}
+
 export function openQuizModal(quizDetail = null) {
   const modal = document.getElementById('quiz-modal');
   const builder = document.getElementById('quiz-questions-builder');
   document.getElementById('qz-id').value = quizDetail?.id || '';
   document.getElementById('qz-title').value = quizDetail?.title || '';
-  if (quizDetail?.className) document.getElementById('qz-class').value = quizDetail.className;
-  if (quizDetail?.subject) document.getElementById('qz-subject').value = quizDetail.subject;
+  ensureSelectOption(document.getElementById('qz-class'), quizDetail?.className);
+  ensureSelectOption(document.getElementById('qz-subject'), quizDetail?.subject);
   document.getElementById('qz-chapter').value = quizDetail?.chapter || '';
   document.getElementById('qz-published').checked = quizDetail ? quizDetail.isPublished !== false : true;
   document.getElementById('qz-modal-heading').textContent = quizDetail ? 'Edit MCQ Quiz' : 'Build 5-Min Auto-Graded MCQ Quiz';
@@ -72,8 +83,8 @@ export function openHomeworkModal(hw = null) {
   const modal = document.getElementById('hw-modal');
   document.getElementById('hw-id').value = hw?.id || '';
   document.getElementById('hw-title').value = hw?.title || '';
-  if (hw?.class_name) document.getElementById('hw-class').value = hw.class_name;
-  if (hw?.subject) document.getElementById('hw-subject').value = hw.subject;
+  ensureSelectOption(document.getElementById('hw-class'), hw?.class_name);
+  ensureSelectOption(document.getElementById('hw-subject'), hw?.subject);
   document.getElementById('hw-due').value = hw?.due_date || '';
   document.getElementById('hw-desc').value = hw?.description || '';
   document.getElementById('hw-resource').value = hw?.resource_url || '';

@@ -79,6 +79,7 @@ if (isNewDb) {
 function createD1Adapter(db) {
   function createStatement(query, boundParams = []) {
     return {
+      _sql: query,
       bind(...args) {
         return createStatement(query, args);
       },
@@ -97,7 +98,15 @@ function createD1Adapter(db) {
 
   return {
     prepare(sql) { return createStatement(sql); },
-    async batch(stmts) { return Promise.all(stmts.map(s => s.run())); }
+    async batch(stmts) {
+      return Promise.all(stmts.map(async s => {
+        if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(s._sql || '')) {
+          const r = await s.all();
+          return { success: true, results: r.results || [] };
+        }
+        return s.run();
+      }));
+    }
   };
 }
 

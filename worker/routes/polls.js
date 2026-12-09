@@ -3,7 +3,7 @@
  * Duplicate-proof voting ledger with live tallies & moderation
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, safeDecodeParam } from '../utils/response.js';
 import { parseUtcTimestamp } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
@@ -192,6 +192,63 @@ export async function handlePollsRoutes(request, env, path, method) {
     await env.DB.prepare(`UPDATE polls SET expires_at = ? WHERE id = ?`).bind(nowIso, pollId).run();
 
     return successResponse({ id: pollId, expiresAt: nowIso }, 'Poll closed for voting');
+  }
+
+  // PUT / PATCH /api/polls/:id - Edit poll question/expiry (and options if 0 votes cast)
+  if (path.startsWith('/api/polls/') && !path.endsWith('/vote') && !path.endsWith('/close') && (method === 'PUT' || method === 'PATCH')) {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    const pollId = safeDecodeParam(path.replace('/api/polls/', '').replace(/\/+$/, '').trim());
+    if (!pollId || pollId.includes('/')) return errorResponse('Invalid poll ID', 400);
+    const poll = await env.DB.prepare(`SELECT * FROM polls WHERE id = ?`).bind(pollId).first();
+    if (!poll) return errorResponse('Poll not found', 404);
+
+    if (poll.creator_id !== auth.user.id && auth.user.role !== 'admin') {
+      return errorResponse('Forbidden: Only the poll creator or an Admin can edit this poll', 403);
+    }
+
+    try {
+      const body = await request.json();
+      const nextQuestion = String(body.question !== undefined ? body.question : poll.question).trim();
+      if (!nextQuestion) return errorResponse('Poll question is required', 400);
+
+      let nextOptionsJson = poll.options_json;
+      if (body.options !== undefined) {
+        if (!Array.isArray(body.options)) return errorResponse('Options must be an array', 400);
+        const cleanOptions = body.options.map(o => String(o).trim()).filter(Boolean);
+        if (cleanOptions.length < 2) return errorResponse('At least 2 non-empty options are required', 400);
+
+        const existingOptions = JSON.parse(poll.options_json || '[]');
+        const optionsChanged = JSON.stringify(cleanOptions) !== JSON.stringify(existingOptions);
+        if (optionsChanged) {
+          const voteRow = await env.DB.prepare(`SELECT COUNT(*) as c FROM poll_votes WHERE poll_id = ?`).bind(pollId).first();
+          if ((voteRow?.c || 0) > 0) {
+            return errorResponse('Cannot modify poll options after votes have been cast. You can still update the question or closing time.', 400);
+          }
+          nextOptionsJson = JSON.stringify(cleanOptions);
+        }
+      }
+
+      let normalizedExpiry = poll.expires_at;
+      if (body.expiresAt !== undefined) {
+        if (body.expiresAt && String(body.expiresAt).trim()) {
+          const parsed = new Date(String(body.expiresAt).trim());
+          if (isNaN(parsed.getTime())) return errorResponse('Invalid expiration date format', 400);
+          normalizedExpiry = parsed.toISOString();
+        } else {
+          normalizedExpiry = null;
+        }
+      }
+
+      await env.DB.prepare(
+        `UPDATE polls SET question = ?, options_json = ?, expires_at = ? WHERE id = ?`
+      ).bind(nextQuestion, nextOptionsJson, normalizedExpiry, pollId).run();
+
+      return successResponse({ id: pollId, question: nextQuestion }, 'Poll updated successfully');
+    } catch (err) {
+      return errorResponse(`Poll update error: ${err.message}`, 500);
+    }
   }
 
   // DELETE /api/polls/:id - Delete poll and votes (Creator or Admin)

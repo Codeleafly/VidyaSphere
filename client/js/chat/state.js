@@ -272,7 +272,7 @@ export function renderMessageHtml(msg) {
 
   return `
     <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} group" id="msg-${escapeHtml(msg.id)}" data-created-at="${escapeHtml(createdAt)}">
-      <div class="flex items-center gap-1.5 mb-1 px-1 flex-wrap ${isMe ? 'justify-end' : ''}">
+      <div class="msg-meta-row flex items-center gap-1.5 mb-1 px-1 flex-wrap ${isMe ? 'justify-end' : ''}">
         <span class="text-[11px] font-bold ${isAdmin ? 'text-amber-800' : (isTeacher ? 'text-[var(--md-primary)]' : (isMe ? 'text-[var(--md-primary)]' : 'text-[var(--md-on-surface)]'))}">
           ${escapeHtml(senderName)}${isMe ? ' <span class="text-[10px] font-medium opacity-70">(You)</span>' : ''}
         </span>
@@ -284,7 +284,7 @@ export function renderMessageHtml(msg) {
           </span>
         ` : ''}
         <span class="text-[10px] text-slate-400 tabular-nums">${formatDateTime(createdAt)}</span>
-        ${isEdited ? '<span class="text-[10px] text-slate-400 italic">(edited)</span>' : ''}
+        ${isEdited ? '<span class="msg-edited-label text-[10px] text-slate-400 italic">(edited)</span>' : ''}
       </div>
       <div class="max-w-[88%] sm:max-w-md min-w-0 break-words px-3 py-2 rounded-[18px] text-xs sm:text-[13px] leading-relaxed ${
         isMe
@@ -292,7 +292,7 @@ export function renderMessageHtml(msg) {
           : 'bg-white border border-[var(--md-outline)] text-[var(--md-on-surface)] rounded-tl-md shadow-sm'
       }">
         ${replyHtml}
-        <div>${renderMarkdownSafe(msg.content)}</div>
+        <div class="msg-content-body">${renderMarkdownSafe(msg.content)}</div>
         ${attachmentHtml}
       </div>
       ${renderReactionsHtml(msg)}

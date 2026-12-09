@@ -7,7 +7,7 @@ import { getToken } from '/js/auth.js';
 import { canClientEncrypt, encryptAndCompressFile, fetchAndDecryptBlob, triggerBlobDownload, fetchAndDecryptRepoArchive, openBlobPreview } from '/js/crypto.js';
 import { initIcons, showToast, bindModalBackdropAndEsc, escapeHtml } from '/js/ui.js';
 import { handleRealtimeNotificationEvent } from '/js/notifications.js';
-import { chatState, getDom, getDayLabel, renderMessageHtml, renderReactionsHtml, scrollToBottom } from '/js/chat/state.js';
+import { chatState, getDom, getDayLabel, renderMessageHtml, renderReactionsHtml, renderMarkdownSafe, scrollToBottom } from '/js/chat/state.js';
 
 export function renderPinnedBar(pinnedMessages = []) {
   chatState.pinnedMessages = pinnedMessages || [];
@@ -273,6 +273,7 @@ function bindOlderArchiveLoader() {
         initIcons();
       }
     } catch (err) {
+      chatState.pendingArchives.unshift(nextArchive);
       showToast(err.message || 'Could not load older messages', 'error');
       btn.disabled = false;
       btn.textContent = 'Retry Loading History';
@@ -491,6 +492,7 @@ export function attachMessageActionListeners() {
       if (!confirm('Delete this message? Any attached files will also be permanently removed.')) return;
       try {
         await apiRequest(`/chat/messages/${encodeURIComponent(msgId)}`, { method: 'DELETE' });
+        chatState.knownMessageIds.delete(msgId);
         showToast('Message deleted', 'info');
         const el = document.getElementById(`msg-${msgId}`);
         revokePreviewUrls(el);
@@ -500,6 +502,21 @@ export function attachMessageActionListeners() {
       }
     });
   });
+}
+
+function updateMessageContentInDom(msgId, content) {
+  const msgEl = document.getElementById(`msg-${msgId}`);
+  if (!msgEl) return false;
+  const bodyEl = msgEl.querySelector('.msg-content-body');
+  if (bodyEl) bodyEl.innerHTML = renderMarkdownSafe(content);
+  const metaRow = msgEl.querySelector('.msg-meta-row');
+  if (metaRow && !metaRow.querySelector('.msg-edited-label')) {
+    metaRow.insertAdjacentHTML('beforeend', '<span class="msg-edited-label text-[10px] text-slate-400 italic">(edited)</span>');
+  }
+  msgEl.querySelectorAll('.edit-msg-btn, .reply-msg-btn').forEach(b => {
+    b.dataset.content = content;
+  });
+  return true;
 }
 
 function updateMessageReactionsInDom(msgId, reactions) {
@@ -542,13 +559,16 @@ export function initEditMessageModal() {
     }
     saveBtn.disabled = true;
     try {
-      await apiRequest(`/chat/messages/${encodeURIComponent(chatState.editingMessageId)}`, {
+      const editedId = chatState.editingMessageId;
+      await apiRequest(`/chat/messages/${encodeURIComponent(editedId)}`, {
         method: 'PUT',
         body: { content: newContent }
       });
       showToast('Message updated', 'success');
       closeHandler();
-      loadMessages();
+      if (!updateMessageContentInDom(editedId, newContent)) {
+        loadMessages();
+      }
     } catch (e) {
       showToast(e.message, 'error');
     } finally {
@@ -771,10 +791,13 @@ export function connectWebSocket(onDmUpdate) {
         }
 
         if (data.type === 'message_updated' && matchesChannel) {
-          loadMessages();
+          if (!data.id || typeof data.content !== 'string' || !updateMessageContentInDom(data.id, data.content)) {
+            loadMessages();
+          }
           return;
         }
         if (data.type === 'message_deleted' && matchesChannel && data.id) {
+          chatState.knownMessageIds.delete(data.id);
           const el = document.getElementById(`msg-${data.id}`);
           revokePreviewUrls(el);
           el?.remove();

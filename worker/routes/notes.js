@@ -5,7 +5,7 @@
  * - Preserves legacy compressed BLOB & Google Drive link compatibility
  */
 
-import { errorResponse, successResponse, corsHeaders } from '../utils/response.js';
+import { errorResponse, successResponse, corsHeaders, safeDecodeParam } from '../utils/response.js';
 import { compressData, decompressData, toUint8Array, validateHttpUrl, decodeBase64Strict, extensionForMime, buildContentDisposition } from '../utils/compression.js';
 import {
   validateEncryptedMetadata,
@@ -351,7 +351,8 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const noteId = path.split('/')[3];
+    const noteId = safeDecodeParam(path.split('/')[3] || '');
+    if (!noteId) return errorResponse('Invalid note ID', 400);
     const note = await env.DB.prepare(
       `SELECT id, title, class_name, note_type, drive_url, r2_key, file_type, file_size, is_encrypted, enc_key, enc_iv, storage_state, release_asset_url
        FROM notes
@@ -387,7 +388,8 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
 
   // GET /api/notes/:id/file - Stream encrypted/compressed file or redirect to Google Drive
   if (path.startsWith('/api/notes/') && path.endsWith('/file') && method === 'GET') {
-    const noteId = path.split('/')[3];
+    const noteId = safeDecodeParam(path.split('/')[3] || '');
+    if (!noteId) return errorResponse('Invalid note ID', 400);
 
     const note = await env.DB.prepare(
       `SELECT * FROM notes
@@ -557,12 +559,12 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
     });
   }
 
-  // PUT /api/notes/:id - Edit note metadata (D1 only) or replace attachment (cleans old GitHub asset)
-  if (path.startsWith('/api/notes/') && !path.endsWith('/report') && !path.endsWith('/file') && !path.endsWith('/access') && method === 'PUT') {
+  // PUT / PATCH /api/notes/:id - Edit note metadata (D1 only) or replace attachment (cleans old GitHub asset)
+  if (path.startsWith('/api/notes/') && !path.endsWith('/report') && !path.endsWith('/file') && !path.endsWith('/access') && (method === 'PUT' || method === 'PATCH')) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const noteId = path.replace('/api/notes/', '').trim();
+    const noteId = safeDecodeParam(path.replace('/api/notes/', '').replace(/\/+$/, '').trim());
     if (!noteId || noteId.includes('/')) return errorResponse('Invalid note ID', 400);
 
     const existing = await env.DB.prepare(`SELECT * FROM notes WHERE id = ?`).bind(noteId).first();
@@ -636,6 +638,9 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
       if (!title || !className || !subject) {
         return errorResponse('Title, Class, and Subject are required', 400);
       }
+      if (noteType !== 'file' && noteType !== 'drive_link') {
+        return errorResponse('Invalid noteType (must be file or drive_link)', 400);
+      }
 
       const scopeErr = validateUploadClassScope(auth.user, className);
       if (scopeErr) return errorResponse(scopeErr, 403);
@@ -687,7 +692,7 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
           env.DB.prepare(
             `UPDATE notes
              SET title = ?, description = ?, class_name = ?, subject = ?, chapter = ?,
-                 note_type = 'drive_link', drive_url = ?, expires_at = NULL,
+                 note_type = 'drive_link', drive_url = ?, r2_key = NULL, expires_at = NULL,
                  is_encrypted = 0, enc_key = NULL, enc_iv = NULL,
                  storage_state = 'none', github_asset_id = NULL, release_asset_url = NULL, github_release_tag = NULL
              WHERE id = ?`
@@ -695,6 +700,9 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
         ]);
         if (existing.github_asset_id) {
           await deleteGitHubAsset(env, existing.github_asset_id);
+        }
+        if (env.STORAGE && existing.r2_key) {
+          try { await env.STORAGE.delete(existing.r2_key); } catch { /* ignore */ }
         }
         return successResponse({ id: noteId, title, storageState: 'none' }, 'Note switched to Drive link');
       }
@@ -704,23 +712,35 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
         ? toUint8Array(fileBuffer)
         : new Uint8Array(await compressData(fileBuffer));
 
+      const nextR2Key = `notes/${noteId}_${fileName.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
       await env.DB.prepare(`DELETE FROM note_files WHERE note_id = ?`).bind(noteId).run();
       await storeNoteChunks(env, noteId, bytesToStore);
 
       await env.DB.prepare(
         `UPDATE notes
          SET title = ?, description = ?, class_name = ?, subject = ?, chapter = ?,
-             note_type = 'file', drive_url = NULL, file_type = ?, file_size = ?,
+             note_type = 'file', drive_url = NULL, r2_key = ?, file_type = ?, file_size = ?,
              is_encrypted = ?, enc_key = ?, enc_iv = ?,
              storage_state = 'd1_pending', github_asset_id = NULL, release_asset_url = NULL, github_release_tag = NULL
          WHERE id = ?`
       ).bind(
         title, description, className, subject, chapter,
-        fileType, fileSize, isEncrypted ? 1 : 0, encKey, encIv, noteId
+        nextR2Key, fileType, fileSize, isEncrypted ? 1 : 0, encKey, encIv, noteId
       ).run();
 
       if (existing.github_asset_id) {
         await deleteGitHubAsset(env, existing.github_asset_id);
+      }
+      if (env.STORAGE && existing.r2_key && existing.r2_key !== nextR2Key) {
+        try { await env.STORAGE.delete(existing.r2_key); } catch { /* ignore */ }
+      }
+      if (env.STORAGE && nextR2Key && !isEncrypted) {
+        try {
+          await env.STORAGE.put(nextR2Key, fileBuffer, {
+            httpMetadata: { contentType: fileType },
+            customMetadata: { uploaderId: auth.user.id, title },
+          });
+        } catch { /* ignore */ }
       }
 
       return successResponse({
@@ -740,7 +760,7 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const noteId = path.replace('/api/notes/', '').trim();
+    const noteId = safeDecodeParam(path.replace('/api/notes/', '').replace(/\/+$/, '').trim());
     if (!noteId || noteId.includes('/')) return errorResponse('Invalid note ID', 400);
     const note = await env.DB.prepare(`SELECT * FROM notes WHERE id = ?`).bind(noteId).first();
 
@@ -771,7 +791,8 @@ export async function handleNotesRoutes(request, env, path, method, ctx = null) 
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
-    const noteId = path.split('/')[3];
+    const noteId = safeDecodeParam(path.split('/')[3] || '');
+    if (!noteId) return errorResponse('Invalid note ID', 400);
 
     try {
       const body = await request.json();

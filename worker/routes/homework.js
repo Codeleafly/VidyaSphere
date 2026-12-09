@@ -2,7 +2,7 @@
  * Phase 6: Lightweight Daily Homework Feed
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, safeDecodeParam } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
@@ -105,12 +105,12 @@ export async function handleHomeworkRoutes(request, env, path, method, ctx = nul
     }
   }
 
-  // PUT /api/homework/:id
-  if (path.startsWith('/api/homework/') && method === 'PUT') {
+  // PUT / PATCH /api/homework/:id
+  if (path.startsWith('/api/homework/') && (method === 'PUT' || method === 'PATCH')) {
     const auth = await authenticate(request, env, ['teacher', 'admin']);
     if (auth.error) return auth.error;
 
-    const id = path.replace('/api/homework/', '').trim();
+    const id = safeDecodeParam(path.replace('/api/homework/', '').replace(/\/+$/, '').trim());
     if (!id || id.includes('/')) return errorResponse('Invalid homework ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM homework WHERE id = ?`).bind(id).first();
     if (!existing) return errorResponse('Homework item not found', 404);

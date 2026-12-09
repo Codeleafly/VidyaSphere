@@ -108,7 +108,15 @@ export async function loadExamsAdmin() {
 
         document.getElementById('exam-id').value = ex.id;
         document.getElementById('exam-title').value = ex.title || '';
-        document.getElementById('exam-class').value = ex.class_name || 'All Classes';
+        const examClsSel = document.getElementById('exam-class');
+        const normalizedCls = (ex.class_name === 'all' || !ex.class_name) ? 'All Classes' : ex.class_name;
+        if (examClsSel && !Array.from(examClsSel.options).some(o => o.value === normalizedCls)) {
+          const opt = document.createElement('option');
+          opt.value = normalizedCls;
+          opt.textContent = normalizedCls;
+          examClsSel.appendChild(opt);
+        }
+        if (examClsSel) examClsSel.value = normalizedCls;
         document.getElementById('exam-subject').value = ex.subject || '';
         document.getElementById('exam-date').value = ex.exam_date || '';
         document.getElementById('exam-start-time').value = ex.start_time || '';
