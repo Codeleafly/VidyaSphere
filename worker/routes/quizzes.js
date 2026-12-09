@@ -8,7 +8,7 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { sanitizeProfileRow } from '../utils/teacherScope.js';
-import { broadcastNotificationEvent } from './chat/ws.js';
+import { emitNotification } from '../utils/webPush.js';
 
 function sanitizeQuizQuestions(rawQuestions) {
   if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
@@ -45,7 +45,7 @@ function stripAnswersForStudent(questions) {
   }));
 }
 
-export async function handleQuizzesRoutes(request, env, path, method) {
+export async function handleQuizzesRoutes(request, env, path, method, ctx = null) {
   // GET /api/quizzes - List quizzes (published for students, all for teachers/admins)
   if (path === '/api/quizzes' && method === 'GET') {
     const auth = await authenticate(request, env);
@@ -155,7 +155,7 @@ export async function handleQuizzesRoutes(request, env, path, method) {
       ).run();
 
       if (isPublished) {
-        broadcastNotificationEvent({
+        await emitNotification(env, ctx, {
           id: `notif_${id}`,
           category: 'quiz',
           title: `New MCQ Quiz: ${cleanTitle}`,

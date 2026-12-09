@@ -1,8 +1,9 @@
 /**
- * VidyaSphere Realtime Notification Engine & Next-Era Notification Center UI
- * - Zero external dependencies; pure Native WebSockets, Notification API & Web Audio API
- * - Shares existing WebSocket on chat.html (no duplicate sockets)
- * - Visibility-gated lightweight polling on non-chat pages to conserve Free Tier requests
+ * VidyaSphere Realtime Notification Engine & Web Push Center
+ * - Zero external dependencies; pure Native WebSockets, Service Worker PushManager,
+ *   Notification API, BroadcastChannel & Web Audio API
+ * - Supports background Web Push when browser is closed AND reliable foreground alerts
+ * - Visibility-gated 15s polling across all pages (including chat.html) to catch multi-isolate events
  */
 
 import { apiRequest } from '/js/api.js';
@@ -10,9 +11,12 @@ import { getToken } from '/js/auth.js';
 import { escapeHtml, formatDateTime, initIcons, showToast } from '/js/ui.js';
 
 const PREFS_KEY = 'vidyasphere_notif_prefs';
+const PUSH_VERSION = 'v2_webpush';
+const PROMPT_SNOOZE_KEY = 'vs_notif_prompt_snoozed';
+const SYNC_CHANNEL_NAME = 'vidyasphere_notif_sync';
 const MAX_ITEMS = 40;
 const MAX_SEEN_IDS = 150;
-const POLL_INTERVAL_MS = 55000;
+const POLL_INTERVAL_MS = 15000;
 
 const state = {
   user: null,
@@ -21,8 +25,14 @@ const state = {
   items: [],
   seenIds: [],
   readIds: [],
+  browserNotifiedIds: [],
   filter: 'all',
   lastSyncIso: null,
+  hasCompletedInitialSync: false,
+  pushSubscribed: false,
+  pushSupported: false,
+  swRegistrationPromise: null,
+  syncChannel: null,
   ws: null,
   wsPingTimer: null,
   wsReconnectTimer: null,
@@ -66,12 +76,24 @@ function loadPrefs() {
     const raw = localStorage.getItem(PREFS_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
     return {
+      resetVersion: parsed.resetVersion || null,
+      resetPending: Boolean(parsed.resetPending),
       alertsEnabled: parsed.alertsEnabled !== false,
       soundEnabled: parsed.soundEnabled !== false,
-      bannerDismissed: Boolean(parsed.bannerDismissed),
+      subscribedEndpoint: parsed.subscribedEndpoint || null,
+      subscribedUserId: parsed.subscribedUserId || null,
+      vapidKey: parsed.vapidKey || null,
     };
   } catch {
-    return { alertsEnabled: true, soundEnabled: true, bannerDismissed: false };
+    return {
+      resetVersion: null,
+      resetPending: false,
+      alertsEnabled: true,
+      soundEnabled: true,
+      subscribedEndpoint: null,
+      subscribedUserId: null,
+      vapidKey: null,
+    };
   }
 }
 
@@ -79,6 +101,21 @@ function savePrefs(patch) {
   const next = { ...loadPrefs(), ...patch };
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
   return next;
+}
+
+function isPromptSnoozed() {
+  try {
+    return sessionStorage.getItem(PROMPT_SNOOZE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setPromptSnoozed(flag) {
+  try {
+    if (flag) sessionStorage.setItem(PROMPT_SNOOZE_KEY, '1');
+    else sessionStorage.removeItem(PROMPT_SNOOZE_KEY);
+  } catch { /* ignore */ }
 }
 
 function loadIdArray(prefix) {
@@ -129,6 +166,57 @@ export function getBrowserNotificationStatus() {
   }
 }
 
+function urlBase64ToUint8Array(base64String) {
+  const clean = String(base64String || '').trim();
+  const padding = '='.repeat((4 - (clean.length % 4)) % 4);
+  const base64 = (clean + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function uint8ArrayToBase64Url(buffer) {
+  if (!buffer) return '';
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function ensureServiceWorker() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return null;
+  }
+  if (!state.swRegistrationPromise) {
+    state.swRegistrationPromise = (async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        try { await reg.update(); } catch { /* ignore offline update error */ }
+        const readyReg = await navigator.serviceWorker.ready;
+        return readyReg || reg;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  const reg = await state.swRegistrationPromise;
+  if (!reg) state.swRegistrationPromise = null;
+  return reg;
+}
+
+function broadcastCrossTab(payload) {
+  try {
+    if (state.syncChannel) {
+      state.syncChannel.postMessage(payload);
+    }
+  } catch { /* ignore */ }
+}
+
 function playNotificationChime() {
   const prefs = loadPrefs();
   if (!prefs.soundEnabled) return;
@@ -172,18 +260,29 @@ function getUnreadCount() {
   return state.items.filter(it => !readSet.has(it.id) && !isSelfItem(it)).length;
 }
 
+function isPermissionResetOrMissing() {
+  const perm = getBrowserNotificationStatus();
+  const prefs = loadPrefs();
+  if (perm === 'unsupported') return false;
+  if (perm !== 'granted') return true;
+  if (prefs.resetPending) return true;
+  return false;
+}
+
 function syncBellCompactState(unreadCount = getUnreadCount()) {
   const perm = getBrowserNotificationStatus();
   const prefs = loadPrefs();
-  const isLiveOn = perm === 'granted' && prefs.alertsEnabled;
-  const needsPromptDot = perm === 'default' && unreadCount === 0;
+  const isLiveOn = perm === 'granted' && !prefs.resetPending && prefs.alertsEnabled;
+  const needsPromptDot = isPermissionResetOrMissing() && unreadCount === 0;
 
   document.querySelectorAll('[data-vs-notif-bell]').forEach(btn => {
     btn.classList.toggle('w-7', isLiveOn);
     btn.classList.toggle('h-7', isLiveOn);
     btn.classList.toggle('w-8', !isLiveOn);
     btn.classList.toggle('h-8', !isLiveOn);
-    btn.title = isLiveOn ? 'Notifications (Live On)' : 'Notifications';
+    btn.title = isLiveOn
+      ? (state.pushSubscribed ? 'Notifications (Background Push On)' : 'Notifications (Live On)')
+      : 'Notifications (Tap to enable alerts)';
 
     const icon = btn.querySelector('svg, i[data-lucide="bell"]');
     if (icon) {
@@ -221,27 +320,51 @@ function updateBadgeUi() {
   syncBellCompactState(count);
 }
 
-function fireBrowserNotification(item) {
+function rememberBrowserNotifiedId(id) {
+  if (!id || state.browserNotifiedIds.includes(id)) return false;
+  state.browserNotifiedIds.push(id);
+  if (state.browserNotifiedIds.length > MAX_SEEN_IDS) {
+    state.browserNotifiedIds = state.browserNotifiedIds.slice(-MAX_SEEN_IDS);
+  }
+  return true;
+}
+
+async function fireBrowserNotification(item) {
   const perm = getBrowserNotificationStatus();
   const prefs = loadPrefs();
-  if (perm !== 'granted' || !prefs.alertsEnabled) return;
+  if (perm !== 'granted' || !prefs.alertsEnabled || prefs.resetPending) return;
+  if (item?.id && !rememberBrowserNotifiedId(item.id)) return;
+
+  const title = item?.title || 'VidyaSphere Alert';
+  const safeUrl = safeSameOriginUrl(item?.url);
+  const options = {
+    body: item?.body || '',
+    icon: '/icon.png',
+    badge: '/icon.png',
+    tag: item?.id || `vs_${Date.now()}`,
+    renotify: false,
+    data: { url: safeUrl, id: item?.id || null },
+  };
+
+  // Prefer Service Worker showNotification (works on Android Chrome & Desktop!)
+  try {
+    const reg = await ensureServiceWorker();
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, options);
+      return;
+    }
+  } catch { /* fall back to window.Notification */ }
 
   try {
-    const n = new Notification(item.title || 'VidyaSphere Alert', {
-      body: item.body || '',
-      icon: '/icon.png',
-      badge: '/icon.png',
-      tag: item.id,
-    });
+    const n = new Notification(title, options);
     n.onclick = () => {
       try { window.focus(); } catch { /* ignore */ }
-      markAsRead(item.id);
-      const target = safeSameOriginUrl(item.url);
-      if (target) window.location.href = target;
+      if (item?.id) markAsRead(item.id);
+      if (safeUrl) window.location.href = safeUrl;
       try { n.close(); } catch { /* ignore */ }
     };
   } catch {
-    // Some mobile browsers block direct new Notification() without SW registration
+    // Unsupported direct constructor on restricted mobile WebView
   }
 }
 
@@ -255,7 +378,7 @@ function rememberSeenId(id) {
   return true;
 }
 
-function markAsRead(id) {
+function markAsRead(id, { broadcast = true } = {}) {
   if (!id) return;
   if (!state.readIds.includes(id)) {
     state.readIds.push(id);
@@ -266,6 +389,7 @@ function markAsRead(id) {
   }
   updateBadgeUi();
   renderDrawerBody();
+  if (broadcast) broadcastCrossTab({ type: 'state_sync' });
 }
 
 function markAllRead() {
@@ -275,6 +399,7 @@ function markAllRead() {
   saveIdArray('vidyasphere_notif_read', state.readIds);
   updateBadgeUi();
   renderDrawerBody();
+  broadcastCrossTab({ type: 'state_sync' });
 }
 
 function clearAllNotifications() {
@@ -286,9 +411,10 @@ function clearAllNotifications() {
   saveCachedItems();
   updateBadgeUi();
   renderDrawerBody();
+  broadcastCrossTab({ type: 'state_sync' });
 }
 
-function upsertItems(incoming, { triggerLiveAlerts = false } = {}) {
+function upsertItems(incoming, { triggerLiveAlerts = false, skipBrowserPopup = false } = {}) {
   if (!Array.isArray(incoming) || incoming.length === 0) return;
 
   const byId = new Map(state.items.map(it => [it.id, it]));
@@ -318,17 +444,19 @@ function upsertItems(incoming, { triggerLiveAlerts = false } = {}) {
   renderDrawerBody();
 
   if (newlyArrived.length > 0) {
-    const latest = newlyArrived[0];
-    const viewingChatSame = isViewingSameChatChannel(latest);
-    if (!viewingChatSame) {
+    broadcastCrossTab({ type: 'state_sync' });
+    const alertable = newlyArrived.filter(it => !isViewingSameChatChannel(it));
+    if (alertable.length > 0) {
+      const latest = alertable[0];
       if (document.visibilityState === 'visible') {
-        const prefs = loadPrefs();
-        if (prefs.soundEnabled) {
-          showToast(`${latest.title}${latest.body ? ' — ' + latest.body : ''}`, 'info');
-          playNotificationChime();
-        }
+        const extra = alertable.length > 1 ? ` (+${alertable.length - 1} more)` : '';
+        showToast(`${latest.title}${latest.body ? ' — ' + latest.body : ''}${extra}`, 'info');
+        playNotificationChime();
       }
-      if (document.visibilityState !== 'visible' || !window.location.pathname.endsWith('/chat.html') || latest.category !== 'chat') {
+      if (
+        !skipBrowserPopup &&
+        (document.visibilityState !== 'visible' || !window.location.pathname.endsWith('/chat.html') || latest.category !== 'chat')
+      ) {
         fireBrowserNotification(latest);
       }
     }
@@ -340,12 +468,230 @@ export function handleRealtimeNotificationEvent(eventPayload) {
   upsertItems([eventPayload], { triggerLiveAlerts: true });
 }
 
+async function subscribeToWebPush({ forceResubscribe = false } = {}) {
+  if (getBrowserNotificationStatus() !== 'granted') {
+    state.pushSubscribed = false;
+    return { supported: state.pushSupported, subscribed: false };
+  }
+
+  const reg = await ensureServiceWorker();
+  if (!reg || !('pushManager' in reg)) {
+    state.pushSupported = false;
+    state.pushSubscribed = false;
+    return { supported: false, subscribed: false };
+  }
+
+  state.pushSupported = true;
+  const vapidRes = await apiRequest('/notifications/vapid-key');
+  const publicKey = String(vapidRes?.publicKey || '').trim();
+  if (!publicKey) {
+    throw new Error('Missing push key from server');
+  }
+
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const existingAppKey = uint8ArrayToBase64Url(sub.options?.applicationServerKey);
+    if (forceResubscribe || (existingAppKey && existingAppKey !== publicKey)) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+  }
+
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
+    });
+  }
+
+  const subJson = sub.toJSON();
+  if (!subJson?.endpoint || !subJson?.keys?.p256dh || !subJson?.keys?.auth) {
+    throw new Error('Browser returned incomplete push subscription');
+  }
+
+  await apiRequest('/notifications/subscribe', {
+    method: 'POST',
+    body: {
+      endpoint: subJson.endpoint,
+      keys: {
+        p256dh: subJson.keys.p256dh,
+        auth: subJson.keys.auth,
+      },
+      pushVersion: PUSH_VERSION,
+    },
+  });
+
+  savePrefs({
+    resetVersion: PUSH_VERSION,
+    resetPending: false,
+    alertsEnabled: true,
+    subscribedEndpoint: subJson.endpoint,
+    subscribedUserId: state.user?.id || null,
+    vapidKey: publicKey,
+  });
+  state.pushSubscribed = true;
+  return { supported: true, subscribed: true, endpoint: subJson.endpoint };
+}
+
+async function performVersionResetIfNeeded() {
+  const prefs = loadPrefs();
+  if (prefs.resetVersion === PUSH_VERSION) return;
+
+  // Reset all legacy users so previously granted/broken permissions re-verify cleanly
+  savePrefs({
+    resetVersion: PUSH_VERSION,
+    resetPending: true,
+    alertsEnabled: false,
+    soundEnabled: prefs.soundEnabled !== false,
+    subscribedEndpoint: null,
+    subscribedUserId: null,
+    vapidKey: null,
+  });
+  setPromptSnoozed(false);
+  state.pushSubscribed = false;
+
+  try {
+    const reg = await ensureServiceWorker();
+    const existingSub = reg?.pushManager ? await reg.pushManager.getSubscription().catch(() => null) : null;
+    if (existingSub) {
+      const endpoint = existingSub.endpoint;
+      await existingSub.unsubscribe().catch(() => {});
+      if (getToken()) {
+        apiRequest('/notifications/unsubscribe', {
+          method: 'POST',
+          body: { endpoint },
+        }).catch(() => {});
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+function closePermissionPromptModal() {
+  document.getElementById('vs-notif-prompt-modal')?.remove();
+}
+
+function showPermissionPromptModal() {
+  const perm = getBrowserNotificationStatus();
+  const prefs = loadPrefs();
+  if (perm === 'unsupported') return;
+  if (perm === 'granted' && !prefs.resetPending) return;
+  if (document.getElementById('vs-notif-prompt-modal')) return;
+
+  const isReset = perm === 'granted' && prefs.resetPending;
+  const isDenied = perm === 'denied';
+
+  const title = isReset
+    ? 'Re-enable Live & Background Alerts'
+    : (isDenied ? 'Notifications Are Blocked' : 'Enable Instant Notifications');
+  const desc = isReset
+    ? 'Notifications have been upgraded for reliable realtime & closed-browser delivery. Tap below to re-activate alerts.'
+    : (isDenied
+      ? 'Allow notifications in your browser Site Settings (tap the lock/tune icon near the address bar), then tap Re-check Permission.'
+      : 'Get instant alerts for school notices, exams, homework, notes & messages—even when the browser is closed.');
+  const primaryLabel = isReset
+    ? 'Activate Alerts'
+    : (isDenied ? 'Re-check Permission' : 'Allow Notifications');
+
+  const modal = document.createElement('div');
+  modal.id = 'vs-notif-prompt-modal';
+  modal.className = 'fixed inset-0 z-[65] bg-slate-900/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+  modal.innerHTML = `
+    <div class="w-full sm:max-w-md bg-[var(--md-surface-card)] rounded-t-[24px] sm:rounded-[24px] p-4 sm:p-5 vs-safe-sheet-pb space-y-3 shadow-2xl border border-[var(--md-outline)] modal-enter">
+      <div class="m3-sheet-handle sm:hidden"></div>
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center shrink-0">
+          <i data-lucide="${isDenied ? 'shield-alert' : 'bell-ring'}" class="w-5 h-5"></i>
+        </div>
+        <div class="min-w-0 flex-1 space-y-1">
+          <h3 class="text-sm font-extrabold text-[var(--md-on-surface)]">${escapeHtml(title)}</h3>
+          <p class="text-xs text-[var(--md-on-surface-variant)] leading-relaxed">${escapeHtml(desc)}</p>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" id="vs-prompt-later" class="m3-btn-tonal m3-btn-compact px-3.5 py-2 text-xs font-bold">Later</button>
+        <button type="button" id="vs-prompt-allow" class="m3-btn-primary m3-btn-compact px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5">
+          <i data-lucide="${isDenied ? 'refresh-cw' : 'bell-ring'}" class="w-3.5 h-3.5"></i>
+          <span>${escapeHtml(primaryLabel)}</span>
+        </button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+  initIcons();
+
+  const snoozeAndClose = () => {
+    setPromptSnoozed(true);
+    closePermissionPromptModal();
+  };
+
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) snoozeAndClose();
+  });
+  modal.querySelector('#vs-prompt-later')?.addEventListener('click', snoozeAndClose);
+  modal.querySelector('#vs-prompt-allow')?.addEventListener('click', async () => {
+    if (isDenied) {
+      await checkAndSyncPushStatus({ allowPrompt: false });
+      if (getBrowserNotificationStatus() === 'granted') {
+        await requestNotificationPermission();
+      } else {
+        showToast('Still blocked in browser settings. Enable Notifications in Site Settings and try again.', 'warning');
+      }
+      return;
+    }
+    await requestNotificationPermission();
+  });
+}
+
+async function checkAndSyncPushStatus({ allowPrompt = false } = {}) {
+  if (!state.user) return;
+  const reg = await ensureServiceWorker();
+  state.pushSupported = Boolean(reg && 'pushManager' in reg);
+
+  const perm = getBrowserNotificationStatus();
+  const prefs = loadPrefs();
+
+  if (perm === 'granted' && !prefs.resetPending && prefs.alertsEnabled) {
+    closePermissionPromptModal();
+    setPromptSnoozed(false);
+    try {
+      const existingSub = reg?.pushManager ? await reg.pushManager.getSubscription().catch(() => null) : null;
+      if (
+        !existingSub ||
+        !prefs.subscribedEndpoint ||
+        prefs.subscribedUserId !== state.user.id ||
+        existingSub.endpoint !== prefs.subscribedEndpoint
+      ) {
+        await subscribeToWebPush();
+      } else {
+        state.pushSubscribed = true;
+      }
+    } catch {
+      state.pushSubscribed = false;
+    }
+    syncBellCompactState();
+    renderDrawerBody();
+    return;
+  }
+
+  state.pushSubscribed = false;
+  syncBellCompactState();
+  renderDrawerBody();
+
+  if (allowPrompt && perm !== 'unsupported' && !isPromptSnoozed()) {
+    if (perm === 'default' || (perm === 'granted' && prefs.resetPending) || perm === 'denied') {
+      showPermissionPromptModal();
+    }
+  }
+}
+
 export async function requestNotificationPermission() {
   const status = getBrowserNotificationStatus();
   if (status === 'unsupported' || typeof window.Notification?.requestPermission !== 'function') {
-    savePrefs({ alertsEnabled: true, bannerDismissed: true });
+    savePrefs({ resetVersion: PUSH_VERSION, resetPending: false, alertsEnabled: true });
+    closePermissionPromptModal();
     showToast('Browser push alerts are unavailable here. In-app notification bell & toasts are active!', 'info');
-    renderPermissionBanner();
+    syncBellCompactState();
     renderDrawerBody();
     return 'unsupported';
   }
@@ -361,14 +707,43 @@ export async function requestNotificationPermission() {
         reject(syncErr);
       }
     });
-    const granted = perm === 'granted';
-    savePrefs({ alertsEnabled: granted, bannerDismissed: true });
-    if (granted) {
-      showToast('Live browser alerts enabled!', 'success');
+
+    if (perm === 'granted') {
+      savePrefs({ resetVersion: PUSH_VERSION, resetPending: false, alertsEnabled: true });
+      closePermissionPromptModal();
+      setPromptSnoozed(false);
+
+      let pushOk = false;
+      try {
+        const subRes = await subscribeToWebPush({ forceResubscribe: true });
+        pushOk = Boolean(subRes?.subscribed);
+      } catch {
+        pushOk = false;
+      }
+
+      if (pushOk) {
+        showToast('Background & live notifications activated!', 'success');
+        apiRequest('/notifications/test', { method: 'POST' }).catch(() => {});
+      } else {
+        showToast('Live browser notifications enabled!', 'success');
+        fireBrowserNotification({
+          id: `notif_welcome_${Date.now()}`,
+          title: 'VidyaSphere Alerts Active',
+          body: 'You will receive live alerts for notices, exams, homework, notes & chat.',
+          url: window.location.pathname,
+        });
+      }
     } else if (perm === 'denied') {
-      showToast('Browser alerts blocked. You can still view all updates in the Notification Bell.', 'warning');
+      savePrefs({ resetVersion: PUSH_VERSION, resetPending: false, alertsEnabled: false });
+      state.pushSubscribed = false;
+      closePermissionPromptModal();
+      showToast('Browser alerts blocked. Enable Notifications in browser Site Settings anytime.', 'warning');
+    } else {
+      savePrefs({ resetVersion: PUSH_VERSION, alertsEnabled: false });
+      state.pushSubscribed = false;
     }
-    renderPermissionBanner();
+
+    syncBellCompactState();
     renderDrawerBody();
     return perm;
   } catch {
@@ -377,9 +752,34 @@ export async function requestNotificationPermission() {
   }
 }
 
-function renderPermissionBanner() {
-  document.getElementById('vs-notif-perm-banner')?.remove();
-  syncBellCompactState();
+async function sendTestNotificationFromDrawer() {
+  const perm = getBrowserNotificationStatus();
+  const prefs = loadPrefs();
+  if (perm === 'default' || (perm === 'granted' && prefs.resetPending)) {
+    await requestNotificationPermission();
+    return;
+  }
+
+  try {
+    const res = await apiRequest('/notifications/test', { method: 'POST' });
+    if ((res?.sent || 0) > 0) {
+      showToast('Test push dispatched to your device!', 'success');
+      return;
+    }
+  } catch { /* fall back to local alert */ }
+
+  if (perm === 'granted') {
+    await fireBrowserNotification({
+      id: `notif_local_test_${Date.now()}`,
+      title: 'VidyaSphere Alerts Active',
+      body: 'Foreground & in-app notifications are working properly.',
+      url: window.location.pathname,
+    });
+    showToast('Test notification sent!', 'success');
+  } else {
+    showToast('In-app notification toast & bell are active! Allow browser permission for closed-browser push.', 'info');
+    playNotificationChime();
+  }
 }
 
 function ensureDrawerDom() {
@@ -441,36 +841,52 @@ function renderDrawerBody() {
 
   const perm = getBrowserNotificationStatus();
   const prefs = loadPrefs();
+  const isResetPending = perm === 'granted' && prefs.resetPending;
 
   let topAlertBannerHtml = '';
   let alertControlHtml = '';
   if (perm === 'unsupported') {
     alertControlHtml = `<span class="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">In-App On</span>`;
   } else if (perm === 'denied') {
-    alertControlHtml = `<span class="text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full">Alerts Blocked</span>`;
-  } else if (perm === 'default') {
     topAlertBannerHtml = `
-      <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--md-primary-container)]/55 border border-[var(--md-outline)]">
+      <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200">
         <div class="min-w-0">
-          <p class="text-[11px] font-extrabold text-[var(--md-on-surface)] leading-tight">Enable Live Alerts</p>
-          <p class="text-[10px] text-[var(--md-on-surface-variant)] truncate">Instant alerts for notices, exams &amp; chat</p>
+          <p class="text-[11px] font-extrabold text-rose-900 leading-tight">Browser Alerts Blocked</p>
+          <p class="text-[10px] text-rose-700">Allow Notifications in browser Site Settings, then tap Re-check.</p>
         </div>
-        <button type="button" id="vs-drawer-enable-alerts" class="m3-btn-primary m3-btn-compact px-3 py-1 text-[11px] inline-flex items-center gap-1 shrink-0">
-          <i data-lucide="bell-ring" class="w-3 h-3"></i> Allow
+        <button type="button" id="vs-drawer-recheck-alerts" class="px-2.5 py-1 rounded-full bg-rose-600 text-white text-[10px] font-bold shrink-0">
+          Re-check
         </button>
       </div>
     `;
-    alertControlHtml = `<span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">Push Off</span>`;
+    alertControlHtml = `<span class="text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full">Alerts Blocked</span>`;
+  } else if (perm === 'default' || isResetPending) {
+    topAlertBannerHtml = `
+      <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--md-primary-container)]/55 border border-[var(--md-outline)]">
+        <div class="min-w-0">
+          <p class="text-[11px] font-extrabold text-[var(--md-on-surface)] leading-tight">${isResetPending ? 'Re-enable Background Push' : 'Enable Live &amp; Push Alerts'}</p>
+          <p class="text-[10px] text-[var(--md-on-surface-variant)] truncate">Instant alerts even when browser is closed</p>
+        </div>
+        <button type="button" id="vs-drawer-enable-alerts" class="m3-btn-primary m3-btn-compact px-3 py-1 text-[11px] inline-flex items-center gap-1 shrink-0">
+          <i data-lucide="bell-ring" class="w-3 h-3"></i> ${isResetPending ? 'Activate' : 'Allow'}
+        </button>
+      </div>
+    `;
+    alertControlHtml = `<span class="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">${isResetPending ? 'Reset Pending' : 'Push Off'}</span>`;
   } else {
+    const statusLabel = state.pushSubscribed ? 'Push On' : 'Live On';
     alertControlHtml = `
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> Live On
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span> ${statusLabel}
         </span>
         <label class="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none">
           <input type="checkbox" id="vs-drawer-alerts-toggle" ${prefs.alertsEnabled ? 'checked' : ''} class="w-3.5 h-3.5 accent-[var(--md-primary)] rounded">
           <span>Popups</span>
         </label>
+        <button type="button" id="vs-drawer-test-alert" class="px-2 py-0.5 rounded-full bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] text-[10px] font-bold hover:brightness-95 transition">
+          Test
+        </button>
       </div>
     `;
   }
@@ -482,7 +898,7 @@ function renderDrawerBody() {
         <div class="flex items-center gap-2 flex-wrap">${alertControlHtml}</div>
         <label class="inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer select-none text-[var(--md-on-surface)]">
           <input type="checkbox" id="vs-drawer-sound-toggle" ${prefs.soundEnabled ? 'checked' : ''} class="w-3.5 h-3.5 accent-[var(--md-primary)] rounded">
-          <span>Toast &amp; Chime</span>
+          <span>Chime</span>
         </label>
       </div>
       <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -508,10 +924,35 @@ function renderDrawerBody() {
     `;
 
     controlsEl.querySelector('#vs-drawer-enable-alerts')?.addEventListener('click', requestNotificationPermission);
-    controlsEl.querySelector('#vs-drawer-alerts-toggle')?.addEventListener('change', (e) => {
-      savePrefs({ alertsEnabled: e.target.checked });
+    controlsEl.querySelector('#vs-drawer-recheck-alerts')?.addEventListener('click', async () => {
+      await checkAndSyncPushStatus({ allowPrompt: false });
+      if (getBrowserNotificationStatus() === 'granted') {
+        await requestNotificationPermission();
+      } else {
+        showToast('Notifications are still blocked in browser settings.', 'warning');
+      }
+    });
+    controlsEl.querySelector('#vs-drawer-test-alert')?.addEventListener('click', sendTestNotificationFromDrawer);
+    controlsEl.querySelector('#vs-drawer-alerts-toggle')?.addEventListener('change', async (e) => {
+      const enabled = e.target.checked;
+      savePrefs({ alertsEnabled: enabled });
+      if (enabled) {
+        await subscribeToWebPush().catch(() => {});
+      } else {
+        state.pushSubscribed = false;
+        try {
+          const reg = await ensureServiceWorker();
+          const sub = reg?.pushManager ? await reg.pushManager.getSubscription().catch(() => null) : null;
+          if (sub) {
+            const ep = sub.endpoint;
+            await sub.unsubscribe().catch(() => {});
+            await apiRequest('/notifications/unsubscribe', { method: 'POST', body: { endpoint: ep } }).catch(() => {});
+          }
+        } catch { /* ignore */ }
+      }
       syncBellCompactState();
-      showToast(e.target.checked ? 'Browser popup alerts enabled' : 'Browser popup alerts paused', 'info');
+      renderDrawerBody();
+      showToast(enabled ? 'Push & popup alerts enabled' : 'Push & popup alerts paused', 'info');
     });
     controlsEl.querySelector('#vs-drawer-sound-toggle')?.addEventListener('change', (e) => {
       savePrefs({ soundEnabled: e.target.checked });
@@ -609,12 +1050,14 @@ async function syncFeed({ triggerLiveAlerts = false } = {}) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   state.isFetchingFeed = true;
   try {
-    const useSince = Boolean(state.lastSyncIso && state.items.length > 0);
+    const useSince = Boolean(state.lastSyncIso);
     const query = useSince ? `?since=${encodeURIComponent(state.lastSyncIso)}` : '';
     const res = await apiRequest(`/notifications/feed${query}`);
     const list = res.notifications || [];
-    const hadBaseline = useSince;
+    const hadBaseline = state.hasCompletedInitialSync || useSince;
     upsertItems(list, { triggerLiveAlerts: triggerLiveAlerts && hadBaseline });
+    state.hasCompletedInitialSync = true;
+
     const serverMs = res.serverTime ? new Date(res.serverTime).getTime() : Date.now();
     const safeMs = Number.isFinite(serverMs) ? Math.max(0, serverMs - 1000) : Math.max(0, Date.now() - 1000);
     state.lastSyncIso = new Date(safeMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -689,6 +1132,45 @@ function connectNotificationSocket() {
   } catch { /* ignore */ }
 }
 
+function handleSyncMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'push_received' && msg.notification) {
+    rememberBrowserNotifiedId(msg.notification.id);
+    upsertItems([msg.notification], { triggerLiveAlerts: true, skipBrowserPopup: true });
+    return;
+  }
+  if (msg.type === 'mark_read' && msg.id) {
+    markAsRead(msg.id, { broadcast: false });
+    return;
+  }
+  if (msg.type === 'push_subscription_changed') {
+    checkAndSyncPushStatus({ allowPrompt: false });
+    return;
+  }
+  if (msg.type === 'state_sync') {
+    state.items = loadCachedItems();
+    state.seenIds = loadIdArray('vidyasphere_notif_seen');
+    state.readIds = loadIdArray('vidyasphere_notif_read');
+    updateBadgeUi();
+    renderDrawerBody();
+  }
+}
+
+function setupSyncListeners() {
+  try {
+    if (typeof BroadcastChannel === 'function' && !state.syncChannel) {
+      state.syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      state.syncChannel.onmessage = (e) => handleSyncMessage(e.data);
+    }
+  } catch { /* ignore */ }
+
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (e) => handleSyncMessage(e.data));
+    }
+  } catch { /* ignore */ }
+}
+
 export function bindNotificationBellButtons() {
   document.querySelectorAll('[data-vs-notif-bell]').forEach(btn => {
     if (btn.dataset.notifBound) return;
@@ -728,35 +1210,43 @@ export function initNotifications(user, { useExternalWs = false } = {}) {
     state.readIds = loadIdArray('vidyasphere_notif_read');
     try {
       state.lastSyncIso = localStorage.getItem(storageKey('vidyasphere_notif_last_sync')) || null;
+      state.hasCompletedInitialSync = Boolean(state.lastSyncIso);
     } catch {
       state.lastSyncIso = null;
+      state.hasCompletedInitialSync = false;
     }
 
+    setupSyncListeners();
     bindNotificationBellButtons();
-    renderPermissionBanner();
     syncFeed({ triggerLiveAlerts: false });
+
+    performVersionResetIfNeeded().then(() => {
+      checkAndSyncPushStatus({ allowPrompt: true });
+    });
+
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollTimer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncFeed({ triggerLiveAlerts: true });
+      }
+    }, POLL_INTERVAL_MS);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        syncFeed({ triggerLiveAlerts: true });
+        checkAndSyncPushStatus({ allowPrompt: false });
+        if (!state.useExternalWs && (!state.ws || (state.ws.readyState !== WebSocket.OPEN && state.ws.readyState !== WebSocket.CONNECTING))) {
+          connectNotificationSocket();
+        }
+      }
+    });
 
     if (!state.useExternalWs) {
       connectNotificationSocket();
 
-      if (state.pollTimer) clearInterval(state.pollTimer);
-      state.pollTimer = setInterval(() => {
-        if (document.visibilityState === 'visible') {
-          syncFeed({ triggerLiveAlerts: true });
-        }
-      }, POLL_INTERVAL_MS);
-
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          syncFeed({ triggerLiveAlerts: true });
-          if (!state.ws || (state.ws.readyState !== WebSocket.OPEN && state.ws.readyState !== WebSocket.CONNECTING)) {
-            connectNotificationSocket();
-          }
-        }
-      });
-
       window.addEventListener('online', () => {
         syncFeed({ triggerLiveAlerts: true });
+        checkAndSyncPushStatus({ allowPrompt: false });
         connectNotificationSocket();
       });
 
@@ -772,10 +1262,9 @@ export function initNotifications(user, { useExternalWs = false } = {}) {
         try { state.ws?.close(1000, 'Page unload'); } catch { /* ignore */ }
       });
     } else {
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          syncFeed({ triggerLiveAlerts: true });
-        }
+      window.addEventListener('online', () => {
+        syncFeed({ triggerLiveAlerts: true });
+        checkAndSyncPushStatus({ allowPrompt: false });
       });
     }
   } else {

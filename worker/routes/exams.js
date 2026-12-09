@@ -9,9 +9,9 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
-import { broadcastNotificationEvent } from './chat/ws.js';
+import { emitNotification } from '../utils/webPush.js';
 
-export async function handleExamsRoutes(request, env, path, method) {
+export async function handleExamsRoutes(request, env, path, method, ctx = null) {
   // GET /api/exams - Fetch exam timetable
   if (path === '/api/exams' && method === 'GET') {
     const url = new URL(request.url);
@@ -143,7 +143,7 @@ export async function handleExamsRoutes(request, env, path, method) {
         `).bind(annId, `${label}: ${title}`, annContent, targetNoticeClass, auth.user.id, expiresAt).run();
       }
 
-      broadcastNotificationEvent({
+      await emitNotification(env, ctx, {
         id: `notif_${examId}`,
         category: 'exam',
         title: `${finalExamType === 'unit_test' ? 'Class Test' : 'Exam'} Scheduled: ${cleanTitle}`,

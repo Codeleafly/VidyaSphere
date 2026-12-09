@@ -17,7 +17,7 @@ import {
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { getTeacherAllowedClasses, canTeacherManageClass } from '../utils/teacherScope.js';
-import { broadcastNotificationEvent } from './chat/ws.js';
+import { emitNotification } from '../utils/webPush.js';
 
 function getNotesClassScope(user) {
   if (!user) return { unrestricted: false, classes: [] };
@@ -56,7 +56,7 @@ async function storeNoteChunks(env, noteId, rawBytes) {
   await storeBinaryChunks(env, 'note_files', 'note_id', noteId, rawBytes);
 }
 
-export async function handleNotesRoutes(request, env, path, method) {
+export async function handleNotesRoutes(request, env, path, method, ctx = null) {
   // GET /api/notes - Filter and search active approved notes (scoped to user's standard/classes; Admin sees all)
   if (path === '/api/notes' && method === 'GET') {
     const auth = await authenticate(request, env);
@@ -317,7 +317,7 @@ export async function handleNotesRoutes(request, env, path, method) {
         }
       }
 
-      broadcastNotificationEvent({
+      await emitNotification(env, ctx, {
         id: `notif_${noteId}`,
         category: 'note',
         title: `New Study Note: ${title.trim()}`,

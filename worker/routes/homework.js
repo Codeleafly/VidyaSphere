@@ -6,9 +6,9 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
-import { broadcastNotificationEvent } from './chat/ws.js';
+import { emitNotification } from '../utils/webPush.js';
 
-export async function handleHomeworkRoutes(request, env, path, method) {
+export async function handleHomeworkRoutes(request, env, path, method, ctx = null) {
   // GET /api/homework - List homework filtered by className, subject, search, teacherId
   if (path === '/api/homework' && method === 'GET') {
     const auth = await authenticate(request, env);
@@ -88,7 +88,7 @@ export async function handleHomeworkRoutes(request, env, path, method) {
         urlCheck ? urlCheck.url : null
       ).run();
 
-      broadcastNotificationEvent({
+      await emitNotification(env, ctx, {
         id: `notif_${id}`,
         category: 'homework',
         title: `New Homework: ${cleanTitle}`,

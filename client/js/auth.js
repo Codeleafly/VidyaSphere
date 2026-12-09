@@ -50,6 +50,19 @@ export async function logout() {
   const token = getToken();
   if (token) {
     try {
+      let endpoint = '';
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration('/').catch(() => null);
+        const sub = reg?.pushManager ? await reg.pushManager.getSubscription().catch(() => null) : null;
+        if (sub?.endpoint) endpoint = sub.endpoint;
+      }
+      await fetch('/api/notifications/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ endpoint }),
+      }).catch(() => {});
+    } catch { /* ignore */ }
+    try {
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}` }

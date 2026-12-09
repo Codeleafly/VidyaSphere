@@ -6,7 +6,16 @@
 
 import { errorResponse, successResponse } from '../utils/response.js';
 import { authenticate } from '../auth/middleware.js';
+import { generateId } from '../auth/crypto.js';
 import { getTeacherAllowedClasses, normalizeClassChannel } from '../utils/teacherScope.js';
+import {
+  base64UrlDecode,
+  ensurePushSubscriptionsTable,
+  getOrCreateVapidConfig,
+  sendWebPushToSubscription,
+} from '../utils/webPush.js';
+
+const PUSH_VERSION = 'v2_webpush';
 
 function buildClassFilter(isAdmin, allowedClasses, column, globalValues = []) {
   if (isAdmin) return { clause: '', params: [] };
@@ -319,6 +328,153 @@ export async function handleNotificationRoutes(request, env, path, method) {
       notifications: items.slice(0, limit),
       serverTime: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     });
+  }
+
+  // GET /api/notifications/vapid-key - Return active VAPID public key for browser PushManager
+  if (path === '/api/notifications/vapid-key' && method === 'GET') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+    try {
+      const vapid = await getOrCreateVapidConfig(env);
+      return successResponse({
+        publicKey: vapid.publicKey,
+        pushVersion: PUSH_VERSION,
+      });
+    } catch (err) {
+      return errorResponse(`Push configuration error: ${err.message}`, 500);
+    }
+  }
+
+  // POST /api/notifications/subscribe - Persist browser Web Push subscription in D1
+  if (path === '/api/notifications/subscribe' && method === 'POST') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    try {
+      const body = await request.json();
+      const endpoint = String(body?.endpoint || '').trim();
+      const p256dh = String(body?.keys?.p256dh || body?.p256dh || '').trim();
+      const authSecret = String(body?.keys?.auth || body?.auth || '').trim();
+      const pushVersion = String(body?.pushVersion || PUSH_VERSION).trim().slice(0, 32) || PUSH_VERSION;
+
+      if (!endpoint || endpoint.length > 2048) {
+        return errorResponse('Valid push endpoint is required', 400);
+      }
+      let parsedEndpoint;
+      try {
+        parsedEndpoint = new URL(endpoint);
+      } catch {
+        return errorResponse('Invalid push endpoint URL', 400);
+      }
+      if (parsedEndpoint.protocol !== 'https:') {
+        return errorResponse('Push endpoint must use HTTPS', 400);
+      }
+
+      const p256dhBytes = base64UrlDecode(p256dh);
+      const authBytes = base64UrlDecode(authSecret);
+      if (p256dhBytes.length !== 65 || p256dhBytes[0] !== 0x04) {
+        return errorResponse('Invalid Web Push p256dh public key', 400);
+      }
+      if (authBytes.length !== 16) {
+        return errorResponse('Invalid Web Push auth secret', 400);
+      }
+
+      await ensurePushSubscriptionsTable(env);
+      const subId = generateId('psub', 10);
+      const ua = String(request.headers.get('User-Agent') || '').slice(0, 200);
+
+      await env.DB.prepare(`
+        INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, push_version, user_agent, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(endpoint) DO UPDATE SET
+          user_id = excluded.user_id,
+          p256dh = excluded.p256dh,
+          auth = excluded.auth,
+          push_version = excluded.push_version,
+          user_agent = excluded.user_agent,
+          updated_at = CURRENT_TIMESTAMP
+      `).bind(subId, auth.user.id, endpoint, p256dh, authSecret, pushVersion, ua).run();
+
+      return successResponse({
+        subscribed: true,
+        endpoint,
+        pushVersion,
+      }, 'Push notifications enabled');
+    } catch (err) {
+      return errorResponse(`Push subscription error: ${err.message}`, 500);
+    }
+  }
+
+  // POST /api/notifications/unsubscribe - Remove push subscription on reset/logout/opt-out
+  if (path === '/api/notifications/unsubscribe' && method === 'POST') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    try {
+      await ensurePushSubscriptionsTable(env);
+      const body = await request.json().catch(() => ({}));
+      const endpoint = String(body?.endpoint || '').trim();
+      if (endpoint) {
+        await env.DB.prepare(`DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?`)
+          .bind(endpoint, auth.user.id).run();
+      } else {
+        await env.DB.prepare(`DELETE FROM push_subscriptions WHERE user_id = ?`)
+          .bind(auth.user.id).run();
+      }
+      return successResponse({ unsubscribed: true });
+    } catch (err) {
+      return errorResponse(`Push unsubscribe error: ${err.message}`, 500);
+    }
+  }
+
+  // POST /api/notifications/test - Dispatch an immediate test Web Push to current user's active devices
+  if (path === '/api/notifications/test' && method === 'POST') {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    try {
+      await ensurePushSubscriptionsTable(env);
+      const { results } = await env.DB.prepare(
+        `SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?`
+      ).bind(auth.user.id).all();
+      const subs = results || [];
+      if (subs.length === 0) {
+        return successResponse({ total: 0, sent: 0, failed: 0, removed: 0, errors: [] }, 'No active push devices registered yet');
+      }
+
+      const vapid = await getOrCreateVapidConfig(env);
+      const homeUrl = auth.user.role === 'admin'
+        ? '/admin/index.html'
+        : (auth.user.role === 'teacher' ? '/teacher/index.html' : '/dashboard/index.html');
+      const testPayload = {
+        id: `notif_test_${Date.now()}`,
+        category: 'announcement',
+        title: 'VidyaSphere Alerts Active',
+        body: `Push verified for ${auth.user.fullName || auth.user.username}. Realtime & background alerts are working!`,
+        url: homeUrl,
+        createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      };
+
+      const outcomes = await Promise.all(
+        subs.map((sub) => sendWebPushToSubscription(env, sub, testPayload, vapid))
+      );
+      let sent = 0;
+      let failed = 0;
+      let removed = 0;
+      const errors = [];
+      for (const o of outcomes) {
+        if (o.ok) sent++;
+        else {
+          failed++;
+          if (o.removed) removed++;
+          if (o.error) errors.push(o.error);
+        }
+      }
+
+      return successResponse({ total: subs.length, sent, failed, removed, errors });
+    } catch (err) {
+      return errorResponse(`Test push error: ${err.message}`, 500);
+    }
   }
 
   return errorResponse('Notification route not found', 404);

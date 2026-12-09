@@ -308,10 +308,3 @@ export function bindModalBackdropAndEsc(modalEl, onClose) {
 
 // Auto-apply Material You color palette immediately on script load
 initM3Theme();
-
-// Purge stale service workers for zero-delay network loads
-if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((registrations) => {
-    for (const reg of registrations) reg.unregister();
-  }).catch(() => {});
-}

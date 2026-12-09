@@ -6,9 +6,9 @@
 import { errorResponse, successResponse } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
-import { broadcastNotificationEvent } from './chat/ws.js';
+import { emitNotification } from '../utils/webPush.js';
 
-export async function handleQARoutes(request, env, path, method) {
+export async function handleQARoutes(request, env, path, method, ctx = null) {
   // GET /api/qa/questions - List questions with answer count, search & class/subject filters
   if (path === '/api/qa/questions' && method === 'GET') {
     const url = new URL(request.url);
@@ -158,7 +158,7 @@ export async function handleQARoutes(request, env, path, method) {
          VALUES (?, ?, ?, ?, 0, 0)`
       ).bind(answerId, questionId, auth.user.id, answerText.trim()).run();
 
-      broadcastNotificationEvent({
+      await emitNotification(env, ctx, {
         id: `notif_${answerId}`,
         category: 'qa',
         title: `New Answer: ${questionExists.title}`,
