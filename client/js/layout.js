@@ -69,11 +69,11 @@ export function openAccountModal(user) {
   }
 
   modal.innerHTML = `
-    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-md p-5 space-y-4 shadow-2xl border border-[var(--md-outline)] max-h-[90dvh] overflow-y-auto modal-enter">
+    <div class="m3-modal-panel bg-white rounded-[24px] sm:rounded-[28px] w-full max-w-md p-4 sm:p-5 space-y-3.5 shadow-2xl border border-[var(--md-outline)] max-h-[88dvh] overflow-y-auto modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
-      <div class="flex items-center justify-between pb-3 border-b border-[var(--md-outline)]">
-        <div class="flex items-center gap-3 overflow-hidden min-w-0">
-          <div class="w-11 h-11 rounded-2xl bg-[var(--md-primary)] text-[var(--md-on-primary)] font-extrabold flex items-center justify-center shrink-0 shadow-sm">
+      <div class="flex items-center justify-between pb-2.5 border-b border-[var(--md-outline)]">
+        <div class="flex items-center gap-2.5 overflow-hidden min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-[var(--md-primary)] text-[var(--md-on-primary)] font-extrabold flex items-center justify-center shrink-0 shadow-sm text-sm">
             ${escapeHtml(displayName.charAt(0).toUpperCase())}
           </div>
           <div class="overflow-hidden min-w-0">
@@ -81,40 +81,40 @@ export function openAccountModal(user) {
             <p class="text-[11px] font-mono text-[var(--md-primary)] truncate">@${escapeHtml(user.username)} • ${escapeHtml(sub)}</p>
           </div>
         </div>
-        <button type="button" id="vs-acc-close" class="w-11 h-11 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500 shrink-0" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button type="button" id="vs-acc-close" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500 shrink-0" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
 
       ${infoRows.join('')}
 
-      <div class="flex items-center justify-between px-3.5 py-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
+      <div class="flex items-center justify-between px-3 py-2.5 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
         <span class="text-xs font-bold">Material You Color</span>
         ${renderThemePickerHtml()}
       </div>
 
-      <form id="vs-profile-form" class="space-y-2.5 text-xs border-t border-[var(--md-outline)] pt-3">
+      <form id="vs-profile-form" class="space-y-2 text-xs border-t border-[var(--md-outline)] pt-2.5">
         <p class="font-extrabold text-[11px] uppercase tracking-wider text-slate-500">Profile Details</p>
         <div>
           <label class="block font-bold text-slate-600 mb-1">Email Address</label>
-          <input type="email" id="vs-acc-email" value="${escapeHtml(user.email || '')}" class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="name@school.edu">
+          <input type="email" id="vs-acc-email" value="${escapeHtml(user.email || '')}" class="m3-input w-full px-3 py-2 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="name@school.edu">
         </div>
         ${isTeacher ? `
           <div>
             <label class="block font-bold text-slate-600 mb-1">Designation / Qualification</label>
-            <input type="text" id="vs-acc-desig" value="${escapeHtml(user.teacherDesignation || '')}" class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="e.g. M.Sc., B.Ed • Senior Faculty">
+            <input type="text" id="vs-acc-desig" value="${escapeHtml(user.teacherDesignation || '')}" class="m3-input w-full px-3 py-2 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="e.g. M.Sc., B.Ed • Senior Faculty">
           </div>
           <div>
             <label class="block font-bold text-slate-600 mb-1">Bio / Purpose</label>
-            <textarea id="vs-acc-info" rows="2" class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="Subjects focus or mentoring details...">${escapeHtml(user.teacherInfo || '')}</textarea>
+            <textarea id="vs-acc-info" rows="2" class="m3-input w-full px-3 py-2 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="Subjects focus or mentoring details...">${escapeHtml(user.teacherInfo || '')}</textarea>
           </div>
         ` : ''}
-        <button type="submit" class="m3-btn-tonal w-full py-2.5 text-xs">Save Profile</button>
+        <button type="submit" class="m3-btn-tonal m3-btn-compact w-full py-2 text-xs">Save Profile</button>
       </form>
 
-      <form id="vs-pw-form" class="space-y-2.5 text-xs border-t border-[var(--md-outline)] pt-3">
+      <form id="vs-pw-form" class="space-y-2 text-xs border-t border-[var(--md-outline)] pt-2.5">
         <p class="font-extrabold text-[11px] uppercase tracking-wider text-slate-500">Change Password</p>
-        <input type="password" id="vs-cur-pw" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="Current password">
-        <input type="password" id="vs-new-pw" required minlength="6" class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="New password (min 6 chars)">
-        <button type="submit" class="m3-btn-primary w-full py-2.5 text-xs">Update Password</button>
+        <input type="password" id="vs-cur-pw" required class="m3-input w-full px-3 py-2 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="Current password">
+        <input type="password" id="vs-new-pw" required minlength="6" class="m3-input w-full px-3 py-2 rounded-2xl border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white" placeholder="New password (min 6 chars)">
+        <button type="submit" class="m3-btn-primary m3-btn-compact w-full py-2 text-xs">Update Password</button>
       </form>
     </div>
   `;
@@ -191,7 +191,7 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
       </div>
 
       ${canUseTeacherStudio ? `
-        <a href="/teacher/index.html" class="flex items-center justify-between gap-2 px-3.5 py-2.5 min-h-[44px] rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] font-bold text-xs shadow-sm hover:brightness-95 transition">
+        <a href="/teacher/index.html" class="flex items-center justify-between gap-2 px-3 py-2 min-h-[38px] rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] font-bold text-xs shadow-sm hover:brightness-95 transition">
           <span class="flex items-center gap-2"><i data-lucide="sparkles" class="w-4 h-4"></i> Teacher Studio</span>
           <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
         </a>
@@ -201,20 +201,20 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
         ${NAV_ITEMS.map(item => {
           const isActive = item.key === active;
           return `
-            <a href="${item.href}" class="m3-nav-pill ${isActive ? 'active' : ''} flex items-center gap-3 px-3.5 py-2 text-[13px] font-medium">
+            <a href="${item.href}" class="m3-nav-pill ${isActive ? 'active' : ''} flex items-center gap-3 px-3 py-1.5 text-[13px] font-medium">
               <i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i>
               <span class="truncate">${item.label}</span>
             </a>
           `;
         }).join('')}
 
-        <div class="pt-3 mt-3 border-t border-[var(--md-outline)] space-y-1">
-          <a href="/guide.html" class="m3-nav-pill flex items-center gap-3 px-3.5 py-2 text-[13px] font-medium">
+        <div class="pt-2.5 mt-2.5 border-t border-[var(--md-outline)] space-y-1">
+          <a href="/guide.html" class="m3-nav-pill flex items-center gap-3 px-3 py-1.5 text-[13px] font-medium">
             <i data-lucide="book-marked" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Student &amp; Teacher Guide</span>
           </a>
           ${isAdmin ? `
-            <a href="/admin/index.html" class="m3-nav-pill flex items-center gap-3 px-3.5 py-2 text-[13px] font-bold text-rose-700 hover:bg-rose-100/70">
+            <a href="/admin/index.html" class="m3-nav-pill flex items-center gap-3 px-3 py-1.5 text-[13px] font-bold text-rose-700 hover:bg-rose-100/70">
               <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
               <span class="truncate">Admin Core</span>
             </a>
@@ -230,8 +230,8 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
       </div>
 
       <div class="flex items-center justify-between gap-2 p-2 rounded-2xl bg-[var(--md-surface-card)] border border-[var(--md-outline)] shadow-sm">
-        <button type="button" id="shell-profile-btn" class="flex items-center gap-2.5 overflow-hidden text-left flex-1 hover:opacity-85 transition min-h-[44px] px-1" title="Account & Password Settings">
-          <div class="w-9 h-9 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] font-bold text-xs flex items-center justify-center shrink-0">
+        <button type="button" id="shell-profile-btn" class="flex items-center gap-2.5 overflow-hidden text-left flex-1 hover:opacity-85 transition min-h-[38px] px-1" title="Account & Password Settings">
+          <div class="w-8 h-8 rounded-full bg-[var(--md-primary)] text-[var(--md-on-primary)] font-bold text-xs flex items-center justify-center shrink-0">
             ${escapeHtml(initial)}
           </div>
           <div class="overflow-hidden min-w-0">
@@ -239,7 +239,7 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
             <p class="text-[10px] text-[var(--md-on-surface-variant)] truncate">${escapeHtml(roleSubtitle)}</p>
           </div>
         </button>
-        <button id="shell-logout-btn" title="Sign Out" class="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition shrink-0">
+        <button id="shell-logout-btn" title="Sign Out" class="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition shrink-0">
           <i data-lucide="log-out" class="w-4 h-4"></i>
         </button>
       </div>
@@ -247,50 +247,50 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
   `;
 
   const topHeader = document.createElement('header');
-  topHeader.className = 'md:hidden sticky top-0 z-30 glass border-b border-[var(--md-outline)] px-3.5 h-[58px] min-h-[58px] flex items-center justify-between gap-2 w-full overflow-x-hidden shrink-0';
+  topHeader.className = 'md:hidden sticky top-0 z-30 glass border-b border-[var(--md-outline)] px-2.5 h-12 min-h-[48px] flex items-center justify-between gap-1.5 w-full max-w-full shrink-0';
   topHeader.innerHTML = `
-    <div class="flex items-center gap-2.5 overflow-hidden min-w-0">
-      <a href="${isAdmin ? '/admin/index.html' : (isTeacher ? '/teacher/index.html' : '/dashboard/index.html')}" class="w-9 h-9 rounded-2xl bg-[var(--md-primary)] flex items-center justify-center text-[var(--md-on-primary)] shrink-0 shadow-sm">
+    <div class="flex items-center gap-2 overflow-hidden min-w-0">
+      <a href="${isAdmin ? '/admin/index.html' : (isTeacher ? '/teacher/index.html' : '/dashboard/index.html')}" class="w-8 h-8 rounded-xl bg-[var(--md-primary)] flex items-center justify-center text-[var(--md-on-primary)] shrink-0 shadow-sm">
         <i data-lucide="graduation-cap" class="w-4 h-4"></i>
       </a>
-      <span class="font-extrabold text-[15px] text-[var(--md-on-surface)] tracking-tight truncate">${escapeHtml(mobileTitle)}</span>
+      <span class="font-extrabold text-sm text-[var(--md-on-surface)] tracking-tight truncate">${escapeHtml(mobileTitle)}</span>
     </div>
     <div class="flex items-center gap-1 shrink-0">
       ${renderNotificationBellHtml()}
       ${mobileRightHtml}
       ${canUseTeacherStudio ? `
-        <a href="/teacher/index.html" class="px-2.5 min-h-[36px] rounded-full bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] text-[11px] font-bold flex items-center gap-1">
+        <a href="/teacher/index.html" class="px-2 min-h-[28px] rounded-full bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] text-[10px] font-bold flex items-center gap-1 whitespace-nowrap">
           <i data-lucide="sparkles" class="w-3 h-3"></i> Studio
         </a>
       ` : ''}
       ${isAdmin ? `
-        <a href="/admin/index.html" class="px-2.5 min-h-[36px] rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center gap-1">
+        <a href="/admin/index.html" class="px-2 min-h-[28px] rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center gap-1 whitespace-nowrap">
           <i data-lucide="shield-check" class="w-3 h-3"></i> Admin
         </a>
       ` : ''}
-      <button id="shell-logout-mob" class="w-11 h-11 flex items-center justify-center text-slate-500 hover:text-rose-600 rounded-full" title="Sign Out" aria-label="Sign Out">
+      <button id="shell-logout-mob" class="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-rose-600 rounded-full shrink-0" title="Sign Out" aria-label="Sign Out">
         <i data-lucide="log-out" class="w-4 h-4"></i>
       </button>
     </div>
   `;
 
   const bottomNav = document.createElement('nav');
-  bottomNav.className = 'md:hidden fixed bottom-0 left-0 right-0 z-40 glass border-t border-[var(--md-outline)] px-1.5 pt-1.5 vs-bottom-nav flex items-center justify-around max-w-full shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.12)]';
+  bottomNav.className = 'md:hidden fixed bottom-0 left-0 right-0 z-40 glass border-t border-[var(--md-outline)] px-1 pt-1 vs-bottom-nav flex items-center justify-around max-w-full shadow-[0_-4px_20px_-8px_rgba(15,23,42,0.12)]';
   bottomNav.innerHTML = `
     ${PRIMARY_MOBILE_KEYS.map(key => {
       const item = NAV_ITEMS.find(n => n.key === key);
       const isActive = item.key === active;
       return `
-        <a href="${item.href}" class="flex-1 min-h-[48px] py-0.5 px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] truncate m3-press">
-          <span class="px-4 py-1 rounded-full transition-colors ${isActive ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shadow-sm' : 'text-[var(--md-on-surface-variant)]'}">
+        <a href="${item.href}" class="flex-1 min-h-[40px] py-0.5 px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] leading-tight truncate m3-press">
+          <span class="px-3 py-0.5 rounded-full transition-colors ${isActive ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shadow-sm' : 'text-[var(--md-on-surface-variant)]'}">
             <i data-lucide="${item.icon}" class="w-4 h-4"></i>
           </span>
           <span class="truncate ${isActive ? 'font-bold text-[var(--md-on-surface)]' : 'font-medium text-[var(--md-on-surface-variant)]'}">${item.short}</span>
         </a>
       `;
     }).join('')}
-    <button type="button" id="shell-more-btn" class="flex-1 min-h-[48px] py-0.5 px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] truncate m3-press">
-      <span class="px-4 py-1 rounded-full transition-colors ${isMoreActive ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shadow-sm' : 'text-[var(--md-on-surface-variant)]'}">
+    <button type="button" id="shell-more-btn" class="flex-1 min-h-[40px] py-0.5 px-0.5 flex flex-col items-center justify-center gap-0.5 text-[10px] leading-tight truncate m3-press">
+      <span class="px-3 py-0.5 rounded-full transition-colors ${isMoreActive ? 'bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] shadow-sm' : 'text-[var(--md-on-surface-variant)]'}">
         <i data-lucide="grid-2x2" class="w-4 h-4"></i>
       </span>
       <span class="${isMoreActive ? 'font-bold text-[var(--md-on-surface)]' : 'font-medium text-[var(--md-on-surface-variant)]'}">More</span>
@@ -301,11 +301,11 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
   moreSheet.id = 'shell-more-sheet';
   moreSheet.className = 'md:hidden fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-sm hidden items-end justify-center';
   moreSheet.innerHTML = `
-    <div class="bg-[var(--md-surface-card)] w-full rounded-t-[30px] p-5 vs-safe-sheet-pb space-y-4 shadow-2xl border-t border-[var(--md-outline)] modal-enter max-h-[85dvh] overflow-y-auto">
+    <div class="bg-[var(--md-surface-card)] w-full rounded-t-[24px] p-4 vs-safe-sheet-pb space-y-3 shadow-2xl border-t border-[var(--md-outline)] modal-enter max-h-[85dvh] overflow-y-auto">
       <div class="m3-sheet-handle"></div>
-      <div class="flex items-center justify-between pb-3 border-b border-[var(--md-outline)]">
-        <button type="button" id="shell-profile-mob" class="flex items-center gap-3 text-left min-h-[44px] flex-1 min-w-0">
-          <div class="w-10 h-10 rounded-2xl bg-[var(--md-primary)] text-[var(--md-on-primary)] font-bold text-xs flex items-center justify-center shrink-0">
+      <div class="flex items-center justify-between pb-2.5 border-b border-[var(--md-outline)]">
+        <button type="button" id="shell-profile-mob" class="flex items-center gap-2.5 text-left min-h-[38px] flex-1 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-[var(--md-primary)] text-[var(--md-on-primary)] font-bold text-xs flex items-center justify-center shrink-0">
             ${escapeHtml(initial)}
           </div>
           <div class="min-w-0">
@@ -313,21 +313,21 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
             <p class="text-[11px] text-[var(--md-on-surface-variant)] truncate">${escapeHtml(roleSubtitle)} • Tap for Account</p>
           </div>
         </button>
-        <button type="button" id="shell-more-close" class="w-11 h-11 flex items-center justify-center rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-100 shrink-0" aria-label="Close">
+        <button type="button" id="shell-more-close" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-500 hover:text-slate-700 hover:bg-slate-100 shrink-0" aria-label="Close">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
 
-      <div class="flex items-center justify-between px-3.5 py-3 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
+      <div class="flex items-center justify-between px-3 py-2.5 rounded-2xl bg-[var(--md-surface-container)] border border-[var(--md-outline)]">
         <span class="text-xs font-bold text-[var(--md-on-surface)]">Material You Accent</span>
         ${renderThemePickerHtml()}
       </div>
 
-      <div class="grid grid-cols-2 gap-2.5 text-xs">
+      <div class="grid grid-cols-2 gap-2 text-xs">
         ${NAV_ITEMS.filter(n => !PRIMARY_MOBILE_KEYS.includes(n.key)).map(item => {
           const isActive = item.key === active;
           return `
-            <a href="${item.href}" class="flex items-center gap-2.5 p-3.5 min-h-[48px] rounded-2xl border transition ${
+            <a href="${item.href}" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl border transition ${
               isActive
                 ? 'bg-[var(--md-secondary-container)] border-transparent text-[var(--md-on-secondary-container)] font-bold shadow-sm'
                 : 'bg-[var(--md-surface-container)] border-transparent text-[var(--md-on-surface)] font-semibold'
@@ -337,18 +337,18 @@ export function initDashboardShell({ active = 'notices', mobileTitle = 'VidyaSph
             </a>
           `;
         }).join('')}
-        <a href="/guide.html" class="flex items-center gap-2.5 p-3.5 min-h-[48px] rounded-2xl bg-[var(--md-surface-container)] text-[var(--md-on-surface)] font-semibold">
+        <a href="/guide.html" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-[var(--md-surface-container)] text-[var(--md-on-surface)] font-semibold">
           <i data-lucide="book-marked" class="w-4 h-4 shrink-0"></i>
           <span class="truncate">Platform Guide</span>
         </a>
         ${canUseTeacherStudio ? `
-          <a href="/teacher/index.html" class="flex items-center gap-2.5 p-3.5 min-h-[48px] rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] font-bold">
+          <a href="/teacher/index.html" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] font-bold">
             <i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Teacher Studio</span>
           </a>
         ` : ''}
         ${isAdmin ? `
-          <a href="/admin/index.html" class="flex items-center gap-2.5 p-3.5 min-h-[48px] rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 font-bold">
+          <a href="/admin/index.html" class="flex items-center gap-2 p-2.5 min-h-[40px] rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 font-bold">
             <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Admin Core</span>
           </a>

@@ -22,30 +22,30 @@
 </head>
 <body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row vs-safe-pb w-full">
 
-  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
-    <div class="m3-tonal-box p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
+  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3 sm:p-5 lg:p-6 space-y-4">
+    <div class="m3-tonal-box p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
       <div>
-        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight">Academic Q&amp;A Forum</h1>
+        <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight">Academic Q&amp;A Forum</h1>
         <p class="text-xs text-[var(--md-on-surface-variant)]">Ask homework questions, get Teacher Verified replies, and Faculty Endorsed solutions</p>
       </div>
-      <button id="open-ask-btn" class="m3-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs flex items-center justify-center gap-2 shrink-0">
-        <i data-lucide="help-circle" class="w-4 h-4"></i> Ask Question
+      <button id="open-ask-btn" class="m3-btn-primary m3-btn-compact w-full sm:w-auto px-4 py-2 text-xs flex items-center justify-center gap-1.5 shrink-0">
+        <i data-lucide="help-circle" class="w-3.5 h-3.5"></i> Ask Question
       </button>
     </div>
 
-    <div class="m3-card p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 w-full">
+    <div class="m3-card p-3 sm:p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 w-full">
       <div class="relative">
-        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
         <input type="text" id="qa-search-input" placeholder="Search doubts..."
-          class="m3-input w-full pl-9 pr-3 py-2 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-xs sm:text-sm">
+          class="m3-input w-full pl-9 pr-3 py-1.5 rounded-full border border-[var(--md-outline)] bg-[var(--md-surface)] focus:bg-white text-xs sm:text-sm">
       </div>
-      <select id="qa-class-filter" class="m3-input w-full px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
+      <select id="qa-class-filter" class="m3-input w-full px-3 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
         <option value="">All Classes</option>
       </select>
-      <select id="qa-subject-filter" class="m3-input w-full px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
+      <select id="qa-subject-filter" class="m3-input w-full px-3 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
         <option value="">All Subjects</option>
       </select>
-      <select id="qa-status-filter" class="m3-input w-full px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
+      <select id="qa-status-filter" class="m3-input w-full px-3 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm bg-white">
         <option value="">All Questions</option>
         <option value="resolved">Solved</option>
         <option value="unanswered">Unanswered</option>
@@ -59,11 +59,11 @@
 
   <!-- Ask Question Modal -->
   <div id="ask-modal" class="m3-modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
-    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-lg p-5 space-y-3.5 shadow-2xl overflow-y-auto max-h-[90dvh] modal-enter">
+    <div class="m3-modal-panel bg-white rounded-[24px] sm:rounded-[28px] w-full max-w-lg p-4 sm:p-5 space-y-3 shadow-2xl overflow-y-auto max-h-[88dvh] modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
         <h3 class="text-base font-extrabold">Ask a Question</h3>
-        <button id="close-ask-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+        <button id="close-ask-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="ask-form" class="space-y-3">
         <div>
@@ -91,13 +91,13 @@
 
   <!-- Question Detail Modal -->
   <div id="detail-modal" class="m3-modal-backdrop fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm hidden items-center justify-center p-4">
-    <div class="m3-modal-panel bg-white rounded-[28px] w-full max-w-2xl p-5 space-y-3.5 shadow-2xl max-h-[90dvh] flex flex-col justify-between overflow-hidden modal-enter">
+    <div class="m3-modal-panel bg-white rounded-[24px] sm:rounded-[28px] w-full max-w-2xl p-4 sm:p-5 space-y-3 shadow-2xl max-h-[88dvh] flex flex-col justify-between overflow-hidden modal-enter">
       <div class="m3-sheet-handle sm:hidden shrink-0"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)] shrink-0 gap-2">
-        <span id="detail-subject-badge" class="px-3 py-1 rounded-full text-[10px] font-bold uppercase bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] truncate"></span>
+        <span id="detail-subject-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] truncate"></span>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="delete-question-btn" class="hidden min-h-[36px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs">Delete</button>
-          <button id="close-detail-modal" class="w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
+          <button id="delete-question-btn" class="hidden min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">Delete</button>
+          <button id="close-detail-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
         </div>
       </div>
 
@@ -116,9 +116,9 @@
         </div>
       </div>
 
-      <form id="answer-form" class="pt-3 border-t border-[var(--md-outline)] flex gap-2 shrink-0">
-        <input type="text" id="answer-text" required class="m3-input flex-1 px-4 py-2.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm min-w-0" placeholder="Write your answer...">
-        <button type="submit" class="m3-btn-primary px-5 py-2 text-xs sm:text-sm shrink-0">Reply</button>
+      <form id="answer-form" class="pt-2.5 border-t border-[var(--md-outline)] flex gap-2 shrink-0">
+        <input type="text" id="answer-text" required class="m3-input flex-1 px-3.5 py-1.5 rounded-full border border-[var(--md-outline)] text-xs sm:text-sm min-w-0" placeholder="Write your answer...">
+        <button type="submit" class="m3-btn-primary m3-btn-compact px-4 py-1.5 text-xs shrink-0">Reply</button>
       </form>
     </div>
   </div>
@@ -176,7 +176,7 @@
         }
 
         questionsList.innerHTML = questions.map(q => `
-          <article class="m3-card m3-card-interactive p-5 space-y-2.5 cursor-pointer view-question-btn w-full break-words" data-id="${escapeHtml(q.id)}">
+          <article class="m3-card m3-card-interactive p-3.5 sm:p-5 space-y-2 cursor-pointer view-question-btn w-full break-words" data-id="${escapeHtml(q.id)}">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]">${escapeHtml(q.subject)}</span>

@@ -19,8 +19,8 @@ const user = initDashboardShell({
   active: 'chat',
   mobileTitle: 'Realtime Chat',
   mobileRightHtml: `
-    <button id="open-new-dm-mob" class="px-3 min-h-[36px] rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] text-[11px] font-bold flex items-center gap-1">
-      <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> DM
+    <button id="open-new-dm-mob" class="px-2 min-h-[28px] rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] text-[10px] font-bold flex items-center gap-1 whitespace-nowrap">
+      <i data-lucide="user-plus" class="w-3 h-3"></i> DM
     </button>
   `
 });
@@ -66,10 +66,10 @@ function buildHubChannels(u) {
   listEl.innerHTML = `
     <div class="space-y-1">
       ${allItems.map((ch, idx) => `
-        <button class="channel-item min-h-[46px] ${idx === 0 ? 'active bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold' : 'text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)]'} w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition"
+        <button class="channel-item min-h-[38px] ${idx === 0 ? 'active bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold' : 'text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)]'} w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between transition"
           data-channel="${escapeHtml(ch.channel)}" data-title="${escapeHtml(ch.title)}">
           <span class="flex items-center gap-2 truncate">
-            <i data-lucide="${ch.icon}" class="w-4 h-4 shrink-0 text-[var(--md-primary)]"></i>
+            <i data-lucide="${ch.icon}" class="w-3.5 h-3.5 shrink-0 text-[var(--md-primary)]"></i>
             <span class="channel-label truncate">${escapeHtml(ch.label)}</span>
           </span>
           ${ch.badge ? `<span class="text-[9px] px-2 py-0.5 rounded-full bg-white/80 text-[var(--md-primary)] font-bold shrink-0">${escapeHtml(ch.badge)}</span>` : ''}
@@ -103,10 +103,10 @@ function buildHubChannels(u) {
 function activateChannel(channel, title, activeBtn = null) {
   const dom = getDom();
   document.querySelectorAll('.channel-item').forEach(b => {
-    b.className = 'channel-item min-h-[46px] text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)] w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition';
+    b.className = 'channel-item min-h-[38px] text-[var(--md-on-surface)] font-semibold hover:bg-[var(--md-surface-container)] w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between transition';
   });
   if (activeBtn) {
-    activeBtn.className = 'channel-item active min-h-[46px] bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold w-full px-3 py-2.5 rounded-2xl text-left flex items-center justify-between transition';
+    activeBtn.className = 'channel-item active min-h-[38px] bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] font-bold w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between transition';
   }
 
   closeChannelsDrawer();
@@ -249,8 +249,8 @@ if (user) {
     document.querySelectorAll('.chat-tab-btn').forEach(b => {
       const isActive = b.dataset.target === targetId;
       b.className = isActive
-        ? 'chat-tab-btn active min-h-[38px] py-1.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition flex items-center justify-center gap-1'
-        : 'chat-tab-btn min-h-[38px] py-1.5 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
+        ? 'chat-tab-btn active min-h-[30px] py-1 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] transition flex items-center justify-center gap-1'
+        : 'chat-tab-btn min-h-[30px] py-1 rounded-full text-[var(--md-on-surface-variant)] transition flex items-center justify-center gap-1';
     });
 
     ['channels-list', 'dms-list', 'groups-list'].forEach(id => {

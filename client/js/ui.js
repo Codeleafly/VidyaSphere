@@ -174,14 +174,14 @@ export function renderRoleBadgeHtml(role, teacherType = null, isRootAdmin = fals
 
 export function renderSkeletonCards(count = 3, { grid = false } = {}) {
   return Array.from({ length: count }).map(() => `
-    <div class="m3-card p-5 space-y-3 ${grid ? '' : 'w-full'}">
+    <div class="m3-card p-3.5 sm:p-5 space-y-2.5 ${grid ? '' : 'w-full'}">
       <div class="flex items-center justify-between gap-2">
-        <div class="vs-skeleton h-5 w-28 rounded-full"></div>
-        <div class="vs-skeleton h-4 w-20 rounded-full"></div>
+        <div class="vs-skeleton h-4 w-24 rounded-full"></div>
+        <div class="vs-skeleton h-3.5 w-16 rounded-full"></div>
       </div>
-      <div class="vs-skeleton h-5 w-3/4 rounded-xl"></div>
-      <div class="vs-skeleton h-3.5 w-full rounded-lg"></div>
-      <div class="vs-skeleton h-3.5 w-2/3 rounded-lg"></div>
+      <div class="vs-skeleton h-4 w-3/4 rounded-xl"></div>
+      <div class="vs-skeleton h-3 w-full rounded-lg"></div>
+      <div class="vs-skeleton h-3 w-2/3 rounded-lg"></div>
     </div>
   `).join('');
 }
@@ -191,7 +191,7 @@ export function showToast(message, type = 'info') {
   if (!toastContainer) {
     toastContainer = document.createElement('div');
     toastContainer.id = 'toast-container';
-    toastContainer.className = 'fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-4 left-4 md:left-auto z-[80] flex flex-col gap-2 md:max-w-sm pointer-events-none';
+    toastContainer.className = 'fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 right-3 left-3 md:left-auto z-[80] flex flex-col gap-1.5 md:max-w-sm pointer-events-none';
     document.body.appendChild(toastContainer);
   }
 
@@ -209,7 +209,7 @@ export function showToast(message, type = 'info') {
   };
 
   const toast = document.createElement('div');
-  toast.className = `${styles[type] || styles.info} border px-4 py-3 rounded-2xl shadow-xl shadow-slate-900/20 flex items-center gap-3 text-xs sm:text-sm font-medium toast-enter pointer-events-auto min-h-[44px]`;
+  toast.className = `${styles[type] || styles.info} border px-3.5 py-2 rounded-2xl shadow-xl shadow-slate-900/20 flex items-center gap-2.5 text-xs font-medium toast-enter pointer-events-auto min-h-[36px]`;
 
   const dot = document.createElement('span');
   dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${dotColors[type] || dotColors.info}`;

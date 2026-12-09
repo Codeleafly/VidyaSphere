@@ -128,10 +128,10 @@ export async function loadTeacherQuizzes(user) {
           ${q.chapter ? `<p class="text-[11px] text-[var(--md-on-surface-variant)]">${escapeHtml(q.chapter)}</p>` : ''}
         </div>
         <div class="pt-2 border-t border-[var(--md-outline)] flex items-center justify-between gap-1.5">
-          <button class="view-qr-btn m3-btn-tonal m3-btn-compact px-3.5 py-1 text-[11px]" data-id="${escapeHtml(q.id)}">Scores</button>
+          <button class="view-qr-btn m3-btn-tonal m3-btn-compact px-3 py-0.5 text-[11px]" data-id="${escapeHtml(q.id)}">Scores</button>
           <div class="flex items-center gap-1.5">
-            <button class="edit-qz-btn min-h-[36px] px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] font-bold" data-id="${escapeHtml(q.id)}">Edit</button>
-            <button class="del-qz-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold" data-id="${escapeHtml(q.id)}">Delete</button>
+            <button class="edit-qz-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] font-bold" data-id="${escapeHtml(q.id)}">Edit</button>
+            <button class="del-qz-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold" data-id="${escapeHtml(q.id)}">Delete</button>
           </div>
         </div>
       </article>
@@ -223,8 +223,8 @@ export async function loadTeacherHomework(user) {
           <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
             ${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-bold text-[var(--md-primary)] hover:underline">Reference Link</a>` : `<span class="text-[10px] text-slate-400">${escapeHtml(formatDate(hw.created_at))}</span>`}
             <div class="flex items-center gap-1.5">
-              <button class="edit-hw-btn min-h-[36px] px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] font-bold" data-id="${escapeHtml(hw.id)}">Edit</button>
-              <button class="del-hw-btn min-h-[36px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold" data-id="${escapeHtml(hw.id)}">Delete</button>
+              <button class="edit-hw-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] font-bold" data-id="${escapeHtml(hw.id)}">Edit</button>
+              <button class="del-hw-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold" data-id="${escapeHtml(hw.id)}">Delete</button>
             </div>
           </div>
         </article>

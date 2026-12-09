@@ -22,61 +22,61 @@
 </head>
 <body class="bg-[var(--md-surface)] text-[var(--md-on-surface)] min-h-screen flex flex-col md:flex-row vs-safe-pb w-full">
 
-  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3.5 sm:p-6 lg:p-8 space-y-5">
+  <main class="flex-1 min-w-0 w-full max-w-5xl mx-auto p-3 sm:p-5 lg:p-6 space-y-4">
     <!-- Material You Hero Welcome Card -->
-    <div class="m3-tonal-box p-5 sm:p-7 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-[var(--md-outline)]">
-      <div class="space-y-1.5 min-w-0 w-full sm:w-auto">
-        <span class="px-3 py-1 rounded-full bg-white/85 border border-[var(--md-outline)] text-[var(--md-on-primary-container)] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
+    <div class="m3-tonal-box p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-[var(--md-outline)]">
+      <div class="space-y-1 min-w-0 w-full sm:w-auto">
+        <span class="px-2.5 py-0.5 rounded-full bg-white/85 border border-[var(--md-outline)] text-[var(--md-on-primary-container)] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Official School Hub
         </span>
-        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight truncate" id="welcome-title">Welcome</h1>
+        <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight truncate" id="welcome-title">Welcome</h1>
         <p class="text-[var(--md-on-surface-variant)] text-xs sm:text-sm">Notice board, academic pulse, upcoming exams, and school circulars.</p>
       </div>
       <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto flex-wrap">
-        <a href="/dashboard/lessons.html" class="m3-btn-tonal flex-1 sm:flex-none px-4 py-2.5 text-xs inline-flex items-center justify-center gap-1.5">
-          <i data-lucide="play-circle" class="w-4 h-4"></i> Lessons &amp; Quizzes
+        <a href="/dashboard/lessons.html" class="m3-btn-tonal m3-btn-compact flex-1 sm:flex-none px-3.5 py-2 text-xs inline-flex items-center justify-center gap-1.5">
+          <i data-lucide="play-circle" class="w-3.5 h-3.5"></i> Lessons &amp; Quizzes
         </a>
-        <a href="/dashboard/notes.html" class="m3-btn-primary flex-1 sm:flex-none px-4 py-2.5 text-xs inline-flex items-center justify-center gap-1.5">
-          <i data-lucide="book-open" class="w-4 h-4"></i> Browse Notes
+        <a href="/dashboard/notes.html" class="m3-btn-primary m3-btn-compact flex-1 sm:flex-none px-3.5 py-2 text-xs inline-flex items-center justify-center gap-1.5">
+          <i data-lucide="book-open" class="w-3.5 h-3.5"></i> Browse Notes
         </a>
       </div>
     </div>
 
     <!-- Academic Pulse Quick Glance -->
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      <a href="/dashboard/exams.html" class="m3-card m3-card-interactive p-4 flex items-center justify-between gap-2">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+      <a href="/dashboard/exams.html" class="m3-card m3-card-interactive p-3 sm:p-4 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)] truncate">Upcoming Exams</p>
-          <p id="pulse-exams" class="text-2xl font-extrabold text-purple-700 mt-0.5 tabular-nums">-</p>
+          <p id="pulse-exams" class="text-xl sm:text-2xl font-extrabold text-purple-700 mt-0.5 tabular-nums">-</p>
         </div>
-        <span class="w-9 h-9 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+        <span class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl sm:rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
           <i data-lucide="calendar" class="w-4 h-4"></i>
         </span>
       </a>
-      <a href="/dashboard/homework.html" class="m3-card m3-card-interactive p-4 flex items-center justify-between gap-2">
+      <a href="/dashboard/homework.html" class="m3-card m3-card-interactive p-3 sm:p-4 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)] truncate">Class Homework</p>
-          <p id="pulse-hw" class="text-2xl font-extrabold text-amber-700 mt-0.5 tabular-nums">-</p>
+          <p id="pulse-hw" class="text-xl sm:text-2xl font-extrabold text-amber-700 mt-0.5 tabular-nums">-</p>
         </div>
-        <span class="w-9 h-9 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+        <span class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl sm:rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
         </span>
       </a>
-      <a href="/dashboard/lessons.html" class="m3-card m3-card-interactive p-4 flex items-center justify-between gap-2">
+      <a href="/dashboard/lessons.html" class="m3-card m3-card-interactive p-3 sm:p-4 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)] truncate">5-Min Quizzes</p>
-          <p id="pulse-quizzes" class="text-2xl font-extrabold text-[var(--md-primary)] mt-0.5 tabular-nums">-</p>
+          <p id="pulse-quizzes" class="text-xl sm:text-2xl font-extrabold text-[var(--md-primary)] mt-0.5 tabular-nums">-</p>
         </div>
-        <span class="w-9 h-9 rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center shrink-0">
+        <span class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl sm:rounded-2xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center shrink-0">
           <i data-lucide="check-square" class="w-4 h-4"></i>
         </span>
       </a>
-      <a href="/dashboard/polls.html" class="m3-card m3-card-interactive p-4 flex items-center justify-between gap-2">
+      <a href="/dashboard/polls.html" class="m3-card m3-card-interactive p-3 sm:p-4 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <p class="text-[11px] font-bold text-[var(--md-on-surface-variant)] truncate">Open Polls</p>
-          <p id="pulse-polls" class="text-2xl font-extrabold text-emerald-700 mt-0.5 tabular-nums">-</p>
+          <p id="pulse-polls" class="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-0.5 tabular-nums">-</p>
         </div>
-        <span class="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+        <span class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl sm:rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
           <i data-lucide="vote" class="w-4 h-4"></i>
         </span>
       </a>
@@ -84,14 +84,14 @@
 
     <!-- Material 3 Filter Chips -->
     <div class="w-full flex items-center justify-between gap-2 overflow-x-auto no-scrollbar py-0.5">
-      <div class="flex items-center gap-2 shrink-0">
-        <button data-filter="all" class="filter-pill m3-chip active px-4 py-1.5 text-xs">All Circulars</button>
-        <button data-filter="my_class" id="my-class-notice-chip" class="hidden filter-pill m3-chip px-4 py-1.5 text-xs font-semibold">My Class</button>
-        <button data-filter="urgent" class="filter-pill m3-chip px-4 py-1.5 text-xs font-semibold">Urgent</button>
-        <button data-filter="exam" class="filter-pill m3-chip px-4 py-1.5 text-xs font-semibold">Exams</button>
-        <button data-filter="holiday" class="filter-pill m3-chip px-4 py-1.5 text-xs font-semibold">Holidays</button>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button data-filter="all" class="filter-pill m3-chip active px-3 py-1 text-[11px]">All Circulars</button>
+        <button data-filter="my_class" id="my-class-notice-chip" class="hidden filter-pill m3-chip px-3 py-1 text-[11px] font-semibold">My Class</button>
+        <button data-filter="urgent" class="filter-pill m3-chip px-3 py-1 text-[11px] font-semibold">Urgent</button>
+        <button data-filter="exam" class="filter-pill m3-chip px-3 py-1 text-[11px] font-semibold">Exams</button>
+        <button data-filter="holiday" class="filter-pill m3-chip px-3 py-1 text-[11px] font-semibold">Holidays</button>
       </div>
-      <span id="ann-count" class="text-xs text-[var(--md-on-surface-variant)] font-semibold shrink-0 tabular-nums"></span>
+      <span id="ann-count" class="text-[11px] text-[var(--md-on-surface-variant)] font-semibold shrink-0 tabular-nums"></span>
     </div>
 
     <div id="announcements-container" class="space-y-3 w-full">
@@ -200,7 +200,7 @@
         const badgeColor = priorityColors[ann.priority] || priorityColors.general;
         const canDelete = isAdmin || (isTeacher && teacherClasses.has(ann.target_class) && (ann.author_role !== 'admin' || ann.author_id === user.id));
         return `
-          <article class="m3-card m3-card-interactive p-5 space-y-2.5 w-full break-words ${ann.is_pinned ? 'ring-2 ring-[var(--md-ring)]' : ''}">
+          <article class="m3-card m3-card-interactive p-3.5 sm:p-5 space-y-2 w-full break-words ${ann.is_pinned ? 'ring-2 ring-[var(--md-ring)]' : ''}">
             <div class="flex items-center justify-between flex-wrap gap-2">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${badgeColor}">${escapeHtml(ann.priority)}</span>
@@ -212,7 +212,7 @@
                   ${ann.target_class === 'all' ? 'All Classes' : escapeHtml(ann.target_class)}
                 </span>
                 ${canDelete ? `
-                  <button class="delete-notice-btn w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition"
+                  <button class="delete-notice-btn w-8 h-8 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-full transition"
                     data-id="${escapeHtml(ann.id)}" data-title="${escapeHtml(ann.title)}" title="Delete Notice">
                     <i data-lucide="trash-2" class="w-4 h-4"></i>
                   </button>

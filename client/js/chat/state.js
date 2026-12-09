@@ -172,30 +172,30 @@ export function renderMessageHtml(msg) {
     const icon = isPdf ? 'file-text' : (isImg ? 'image' : 'file');
 
     attachmentHtml = `
-      <div class="mt-2 p-2.5 rounded-2xl ${isMe ? 'bg-white/15 text-white border-white/25' : 'bg-[var(--md-surface-container)] text-[var(--md-on-surface)] border-[var(--md-outline)]'} border space-y-2">
-        <div class="flex items-center justify-between gap-2.5 flex-wrap">
-          <div class="flex items-center gap-2 overflow-hidden min-w-0">
-            <div class="w-9 h-9 rounded-xl ${isMe ? 'bg-white/20 text-white' : 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'} flex items-center justify-center shrink-0">
-              <i data-lucide="${icon}" class="w-4 h-4"></i>
+      <div class="mt-1.5 p-2 rounded-2xl ${isMe ? 'bg-white/15 text-white border-white/25' : 'bg-[var(--md-surface-container)] text-[var(--md-on-surface)] border-[var(--md-outline)]'} border space-y-1.5">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-2 overflow-hidden min-w-0 flex-1">
+            <div class="w-8 h-8 rounded-xl ${isMe ? 'bg-white/20 text-white' : 'bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)]'} flex items-center justify-center shrink-0">
+              <i data-lucide="${icon}" class="w-3.5 h-3.5"></i>
             </div>
             <div class="overflow-hidden min-w-0">
-              <div class="font-bold text-[11px] truncate max-w-[150px] sm:max-w-[210px]" title="${escapeHtml(attachmentName)}">${escapeHtml(attachmentName)}</div>
+              <div class="font-bold text-[11px] truncate max-w-[140px] sm:max-w-[210px]" title="${escapeHtml(attachmentName)}">${escapeHtml(attachmentName)}</div>
               <div class="text-[9px] opacity-80 tabular-nums">${formatFileSize(attachmentSize)} • VidyaSphere Cloud</div>
             </div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 shrink-0">
             ${isImg ? `
-              <button type="button" class="preview-image-btn min-h-[34px] px-2.5 py-1 rounded-full ${isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white hover:bg-slate-100 text-[var(--md-primary)] border border-[var(--md-outline)]'} font-bold text-[10px] transition"
+              <button type="button" class="preview-image-btn min-h-[28px] px-2.5 py-0.5 rounded-full ${isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white hover:bg-slate-100 text-[var(--md-primary)] border border-[var(--md-outline)]'} font-bold text-[10px] transition"
                 data-msg-id="${escapeHtml(msg.id)}" data-filename="${escapeHtml(attachmentName)}" data-filetype="${escapeHtml(attachmentType)}">
                 Preview
               </button>
             ` : ((isPdf || isText) ? `
-              <button type="button" class="preview-file-btn min-h-[34px] px-2.5 py-1 rounded-full ${isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white hover:bg-slate-100 text-[var(--md-primary)] border border-[var(--md-outline)]'} font-bold text-[10px] transition"
+              <button type="button" class="preview-file-btn min-h-[28px] px-2.5 py-0.5 rounded-full ${isMe ? 'bg-white/20 hover:bg-white/30 text-white' : 'bg-white hover:bg-slate-100 text-[var(--md-primary)] border border-[var(--md-outline)]'} font-bold text-[10px] transition"
                 data-msg-id="${escapeHtml(msg.id)}" data-filename="${escapeHtml(attachmentName)}" data-filetype="${escapeHtml(attachmentType)}">
                 Preview
               </button>
             ` : '')}
-            <button type="button" class="download-attachment-btn min-h-[34px] px-3 py-1 rounded-full ${
+            <button type="button" class="download-attachment-btn min-h-[28px] px-2.5 py-0.5 rounded-full ${
               isMe ? 'bg-white text-[var(--md-primary)] hover:bg-slate-100' : 'bg-[var(--md-primary)] text-[var(--md-on-primary)] hover:brightness-95'
             } font-bold text-[10px] flex items-center gap-1 shrink-0 transition"
               data-msg-id="${escapeHtml(msg.id)}" data-filename="${escapeHtml(attachmentName)}">
@@ -286,7 +286,7 @@ export function renderMessageHtml(msg) {
         <span class="text-[10px] text-slate-400 tabular-nums">${formatDateTime(createdAt)}</span>
         ${isEdited ? '<span class="text-[10px] text-slate-400 italic">(edited)</span>' : ''}
       </div>
-      <div class="max-w-[88%] sm:max-w-md min-w-0 break-words px-3.5 py-2.5 rounded-[22px] text-xs sm:text-[13px] leading-relaxed ${
+      <div class="max-w-[88%] sm:max-w-md min-w-0 break-words px-3 py-2 rounded-[18px] text-xs sm:text-[13px] leading-relaxed ${
         isMe
           ? 'bg-[var(--md-primary)] text-[var(--md-on-primary)] rounded-tr-md shadow-sm'
           : 'bg-white border border-[var(--md-outline)] text-[var(--md-on-surface)] rounded-tl-md shadow-sm'
