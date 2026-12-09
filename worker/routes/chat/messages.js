@@ -16,7 +16,8 @@ import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
 import { canTeacherModerateChannel, isRootAdminAccount } from '../../utils/teacherScope.js';
 import { parseDmId } from './dms.js';
-import { broadcastChatMessage, broadcastChatEvent, broadcastNotificationEvent } from './ws.js';
+import { broadcastChatMessage, broadcastChatEvent } from './ws.js';
+import { emitNotification } from '../../utils/webPush.js';
 
 const ALLOWED_REACTIONS = new Set(['👍', '❤️', '💡', '🔥', '✅', '🎉', '🙏', '😂']);
 
@@ -111,7 +112,7 @@ async function findChatAttachmentMessage(env, msgId) {
   }
 }
 
-export async function handleMessageRoutes(request, env, path, method) {
+export async function handleMessageRoutes(request, env, path, method, ctx = null) {
   // GET /api/chat/messages
   if (path === '/api/chat/messages' && method === 'GET') {
     const auth = await authenticate(request, env);
@@ -459,7 +460,7 @@ export async function handleMessageRoutes(request, env, path, method) {
       const notifTitle = isDm
         ? `DM from ${auth.user.fullName}`
         : (isGrp ? `Group chat • ${auth.user.fullName}` : `${auth.user.fullName} in #${channel}`);
-      broadcastNotificationEvent({
+      await emitNotification(env, ctx, {
         id: `notif_${msgId}`,
         category: 'chat',
         title: notifTitle,

@@ -127,6 +127,9 @@ const env = {
   JWT_SECRET: process.env.JWT_SECRET || devVars.JWT_SECRET || 'vidyasphere_edge_super_secret_key_2026_change_in_production',
   GITHUB_PAT: process.env.GITHUB_PAT || devVars.GITHUB_PAT || '',
   GITHUB_REPO: process.env.GITHUB_REPO || devVars.GITHUB_REPO || 'Codeleafly-Storage/vidyasphere-storage',
+  VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY || devVars.VAPID_PUBLIC_KEY || '',
+  VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY || devVars.VAPID_PRIVATE_KEY || '',
+  VAPID_SUBJECT: process.env.VAPID_SUBJECT || devVars.VAPID_SUBJECT || 'mailto:admin@vidyasphere.internal',
   STORAGE: {
     async put(key, buf) { return true; },
     async get(key) { return null; },
@@ -171,7 +174,14 @@ const server = http.createServer(async (req, res) => {
     });
 
     try {
-      const workerRes = await worker.fetch(webReq, env);
+      const pendingTasks = [];
+      const ctx = {
+        waitUntil(promise) {
+          pendingTasks.push(Promise.resolve(promise).catch(() => {}));
+        }
+      };
+      const workerRes = await worker.fetch(webReq, env, ctx);
+      if (pendingTasks.length > 0) Promise.allSettled(pendingTasks);
       res.writeHead(workerRes.status, Object.fromEntries(workerRes.headers.entries()));
       const resBuf = Buffer.from(await workerRes.arrayBuffer());
       res.end(resBuf);

@@ -6,9 +6,9 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
-import { broadcastNotificationEvent } from './chat/ws.js';
+import { emitNotification } from '../utils/webPush.js';
 
-export async function handleLessonsRoutes(request, env, path, method) {
+export async function handleLessonsRoutes(request, env, path, method, ctx = null) {
   // GET /api/lessons - List lessons filtered by className, subject, search, or teacherId
   if (path === '/api/lessons' && method === 'GET') {
     const auth = await authenticate(request, env);
@@ -96,7 +96,7 @@ export async function handleLessonsRoutes(request, env, path, method) {
         academicYear
       ).run();
 
-      broadcastNotificationEvent({
+      await emitNotification(env, ctx, {
         id: `notif_${id}`,
         category: 'lesson',
         title: `New Lesson: ${cleanTitle}`,

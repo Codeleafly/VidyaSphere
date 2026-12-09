@@ -9,7 +9,7 @@ import { handleDmRoutes } from './chat/dms.js';
 import { handleGroupRoutes } from './chat/groups.js';
 import { handleMessageRoutes } from './chat/messages.js';
 
-export async function handleChatRoutes(request, env, path, method) {
+export async function handleChatRoutes(request, env, path, method, ctx = null) {
   if (path === '/api/chat/ws') {
     return await handleChatWebSocket(request, env);
   }
@@ -25,7 +25,7 @@ export async function handleChatRoutes(request, env, path, method) {
   }
 
   if (path.startsWith('/api/chat/messages') || path.startsWith('/api/chat/attachments/') || path.startsWith('/api/chat/archives/')) {
-    const res = await handleMessageRoutes(request, env, path, method);
+    const res = await handleMessageRoutes(request, env, path, method, ctx);
     if (res) return res;
   }
 

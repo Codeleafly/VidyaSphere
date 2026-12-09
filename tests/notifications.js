@@ -2,8 +2,16 @@
  * Verification Modules: Realtime Notification Feed, WebSocket Scoping & Non-Download Note Preview Disposition
  */
 
+import fs from 'node:fs';
 import { migratePendingStorageToGitHub } from '../worker/utils/githubStorage.js';
 import { resetIdleSockets } from '../worker/routes/chat/ws.js';
+import {
+  base64UrlEncode,
+  base64UrlDecode,
+  createVapidJwt,
+  encryptWebPushPayload,
+  getOrCreateVapidConfig,
+} from '../worker/utils/webPush.js';
 
 function assertCheck(label, condition) {
   console.log(`✓ [${label}]:`, condition ? 'PASS' : 'FAIL');
@@ -526,5 +534,216 @@ export async function runNotificationAndPreviewTests({ worker, mockEnv, db, admi
     ghCdDownload.startsWith('attachment;') &&
     rGhInline.headers.get('X-Content-Type-Options') === 'nosniff' &&
     new TextDecoder().decode(ghInlineBytes).startsWith('%PDF-1.4')
+  );
+
+  // 9. Native Web Push: VAPID key auto-bootstrap + env override + JWT signature verification + RFC 8291 aes128gcm roundtrip decrypt
+  const rVapidUnauth = await worker.fetch(new Request('http://localhost/api/notifications/vapid-key'), mockEnv);
+  const rVapidAuth = await worker.fetch(new Request('http://localhost/api/notifications/vapid-key', {
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), mockEnv);
+  const dVapid = await rVapidAuth.json();
+  const vapidPubBytes = base64UrlDecode(dVapid.publicKey || '');
+
+  // Verify ES256 VAPID JWT signature against returned publicKey
+  const vapidCfg = await getOrCreateVapidConfig(mockEnv);
+  const sampleEndpoint = 'https://fcm.googleapis.com/fcm/send/sample-device-1';
+  const jwt = await createVapidJwt(sampleEndpoint, vapidCfg);
+  const [jwtHdrB64, jwtPayB64, jwtSigB64] = jwt.split('.');
+  const jwtPayload = JSON.parse(new TextDecoder().decode(base64UrlDecode(jwtPayB64)));
+  const verifyPubKey = await crypto.subtle.importKey(
+    'raw',
+    vapidPubBytes,
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['verify']
+  );
+  const jwtValid = await crypto.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    verifyPubKey,
+    base64UrlDecode(jwtSigB64),
+    new TextEncoder().encode(`${jwtHdrB64}.${jwtPayB64}`)
+  );
+
+  // Generate real subscriber ECDH P-256 keypair + 16-byte auth secret & decrypt RFC 8291 body
+  async function makeSubscriberFixture(endpoint) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const rawPub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+    const auth = crypto.getRandomValues(new Uint8Array(16));
+    return {
+      endpoint,
+      p256dh: base64UrlEncode(rawPub),
+      auth: base64UrlEncode(auth),
+      privateKey: kp.privateKey,
+      rawPub,
+      authBytes: auth,
+    };
+  }
+
+  async function decryptRfc8291(encryptedBody, subFixture) {
+    const salt = encryptedBody.slice(0, 16);
+    const rs = new DataView(encryptedBody.buffer, encryptedBody.byteOffset + 16, 4).getUint32(0, false);
+    const idLen = encryptedBody[20];
+    const asPubBytes = encryptedBody.slice(21, 21 + idLen);
+    const ciphertext = encryptedBody.slice(21 + idLen);
+    const asPubKey = await crypto.subtle.importKey('raw', asPubBytes, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: asPubKey }, subFixture.privateKey, 256));
+    const hkdf1Key = await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveBits']);
+    const info1 = new Uint8Array([
+      ...new TextEncoder().encode('WebPush: info\0'),
+      ...subFixture.rawPub,
+      ...asPubBytes,
+    ]);
+    const ikm = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: subFixture.authBytes, info: info1 }, hkdf1Key, 256));
+    const hkdf2Key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+    const cek = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: new TextEncoder().encode('Content-Encoding: aes128gcm\0') }, hkdf2Key, 128));
+    const nonce = new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: new TextEncoder().encode('Content-Encoding: nonce\0') }, hkdf2Key, 96));
+    const aesKey = await crypto.subtle.importKey('raw', cek, { name: 'AES-GCM' }, false, ['decrypt']);
+    const plainPadded = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce, tagLength: 128 }, aesKey, ciphertext));
+    const delim = plainPadded[plainPadded.length - 1];
+    const json = JSON.parse(new TextDecoder().decode(plainPadded.slice(0, -1)));
+    return { rs, idLen, delim, json };
+  }
+
+  const sub10 = await makeSubscriberFixture('https://fcm.googleapis.com/fcm/send/class10-student');
+  const sub9 = await makeSubscriberFixture('https://updates.push.services.mozilla.com/wpush/v2/class9-student');
+  const subTch10 = await makeSubscriberFixture('https://fcm.googleapis.com/fcm/send/class10-teacher');
+
+  const encryptedSample = await encryptWebPushPayload(sub10, {
+    id: 'notif_rfc8291_test',
+    title: 'RFC 8291 Check',
+    body: 'Encrypted payload verification',
+    url: '/dashboard/index.html',
+  });
+  const decryptedSample = await decryptRfc8291(encryptedSample, sub10);
+
+  assertCheck(
+    'Web Push - VAPID Key, ES256 JWT & RFC 8291 aes128gcm Encryption Roundtrip',
+    rVapidUnauth.status === 401 &&
+    rVapidAuth.status === 200 &&
+    vapidPubBytes.length === 65 &&
+    vapidPubBytes[0] === 0x04 &&
+    dVapid.pushVersion === 'v2_webpush' &&
+    jwtPayload.aud === 'https://fcm.googleapis.com' &&
+    jwtValid &&
+    decryptedSample.rs === 4096 &&
+    decryptedSample.idLen === 65 &&
+    decryptedSample.delim === 0x02 &&
+    decryptedSample.json.title === 'RFC 8291 Check'
+  );
+
+  // 10. Subscribe validation, Test Push, Class-Scoped Push Dispatch & 410 Gone Cleanup
+  const rBadSub = await worker.fetch(new Request('http://localhost/api/notifications/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${studentToken}` },
+    body: JSON.stringify({ endpoint: 'http://insecure.example/push', keys: { p256dh: sub10.p256dh, auth: sub10.auth } }),
+  }), mockEnv);
+
+  const rSub10 = await worker.fetch(new Request('http://localhost/api/notifications/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${studentToken}` },
+    body: JSON.stringify({ endpoint: sub10.endpoint, keys: { p256dh: sub10.p256dh, auth: sub10.auth } }),
+  }), mockEnv);
+  const rSub9 = await worker.fetch(new Request('http://localhost/api/notifications/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${c9Token}` },
+    body: JSON.stringify({ endpoint: sub9.endpoint, keys: { p256dh: sub9.p256dh, auth: sub9.auth } }),
+  }), mockEnv);
+  const rSubTch = await worker.fetch(new Request('http://localhost/api/notifications/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${tchToken}` },
+    body: JSON.stringify({ endpoint: subTch10.endpoint, keys: { p256dh: subTch10.p256dh, auth: subTch10.auth } }),
+  }), mockEnv);
+
+  const pushCalls = [];
+  let returnGoneForSub9 = false;
+  const pushEnv = {
+    ...mockEnv,
+    PUSH_FETCH: async (url, init = {}) => {
+      const bodyBytes = init.body instanceof Uint8Array
+        ? new Uint8Array(init.body)
+        : new Uint8Array(await new Response(init.body).arrayBuffer());
+      pushCalls.push({
+        url,
+        authHeader: init.headers?.Authorization || init.headers?.authorization || '',
+        contentEncoding: init.headers?.['Content-Encoding'] || '',
+        ttl: init.headers?.TTL || '',
+        urgency: init.headers?.Urgency || '',
+        bodyBytes,
+      });
+      if (returnGoneForSub9 && url === sub9.endpoint) {
+        return new Response('Gone', { status: 410 });
+      }
+      return new Response(null, { status: 201 });
+    },
+  };
+
+  // Test push endpoint
+  const rPushTest = await worker.fetch(new Request('http://localhost/api/notifications/test', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${studentToken}` },
+  }), pushEnv);
+  const dPushTest = await rPushTest.json();
+
+  // Class 10 Homework should push ONLY to Class 10 Student & Class 10 Teacher (NOT Class 9 Student)
+  pushCalls.length = 0;
+  await worker.fetch(new Request('http://localhost/api/homework', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({ title: 'Push Scoped Physics HW', description: 'Ch 4 numericals', className: 'Class 10', subject: 'Physics' }),
+  }), pushEnv);
+  const hwPushUrls = new Set(pushCalls.map(c => c.url));
+  const decHw10 = await decryptRfc8291(pushCalls.find(c => c.url === sub10.endpoint).bodyBytes, sub10);
+
+  // School-wide notice triggers push to all; simulate 410 Gone on sub9 so it auto-deletes
+  pushCalls.length = 0;
+  returnGoneForSub9 = true;
+  await worker.fetch(new Request('http://localhost/api/admin/announcements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adminToken}` },
+    body: JSON.stringify({ title: 'Winter Timing Circular', content: 'School starts at 8:30 AM', targetClass: 'all' }),
+  }), pushEnv);
+  const annPushUrls = new Set(pushCalls.map(c => c.url));
+  const sub9AfterGone = db.prepare(`SELECT id FROM push_subscriptions WHERE endpoint = ?`).get(sub9.endpoint);
+
+  // Unsubscribe sub10 explicitly
+  const rUnsub10 = await worker.fetch(new Request('http://localhost/api/notifications/unsubscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${studentToken}` },
+    body: JSON.stringify({ endpoint: sub10.endpoint }),
+  }), mockEnv);
+  const sub10AfterUnsub = db.prepare(`SELECT id FROM push_subscriptions WHERE endpoint = ?`).get(sub10.endpoint);
+
+  assertCheck(
+    'Web Push - Subscribe Validation, Test Push, Scoped Dispatch & 410 Auto-Cleanup',
+    rBadSub.status === 400 &&
+    rSub10.status === 200 &&
+    rSub9.status === 200 &&
+    rSubTch.status === 200 &&
+    rPushTest.status === 200 &&
+    dPushTest.sent === 1 &&
+    hwPushUrls.has(sub10.endpoint) &&
+    hwPushUrls.has(subTch10.endpoint) &&
+    !hwPushUrls.has(sub9.endpoint) &&
+    decHw10.json.title.includes('Push Scoped Physics HW') &&
+    annPushUrls.has(sub10.endpoint) &&
+    annPushUrls.has(sub9.endpoint) &&
+    !sub9AfterGone &&
+    rUnsub10.status === 200 &&
+    !sub10AfterUnsub
+  );
+
+  // 11. Client Service Worker & UI Wiring Guardrails
+  const swSrc = fs.readFileSync('./client/sw.js', 'utf8');
+  const uiSrc = fs.readFileSync('./client/js/ui.js', 'utf8');
+  const notifClientSrc = fs.readFileSync('./client/js/notifications.js', 'utf8');
+  assertCheck(
+    'Client SW & Notification Guardrails - Persistent Push SW, No Unregister, No Internal Crypto Leaks',
+    swSrc.includes("addEventListener('push'") &&
+    swSrc.includes("addEventListener('notificationclick'") &&
+    !swSrc.includes('unregister(') &&
+    !uiSrc.includes('unregister(') &&
+    notifClientSrc.includes("PUSH_VERSION = 'v2_webpush'") &&
+    notifClientSrc.includes('reg.showNotification') &&
+    !/\b(AES|GitHub|Decrypting|Encrypting)\b/.test(notifClientSrc)
   );
 }

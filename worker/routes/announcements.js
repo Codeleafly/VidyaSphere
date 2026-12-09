@@ -9,11 +9,11 @@ import { errorResponse, successResponse } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { canTeacherManageClass } from '../utils/teacherScope.js';
-import { broadcastNotificationEvent } from './chat/ws.js';
+import { emitNotification } from '../utils/webPush.js';
 
 const THIRTY_DAYS_MS = 30 * 24 * 3600 * 1000;
 
-export async function handleAnnouncementRoutes(request, env, path, method) {
+export async function handleAnnouncementRoutes(request, env, path, method, ctx = null) {
   // GET /api/announcements - Fetch active (non-expired) school notices
   if (path === '/api/announcements' && method === 'GET') {
     const url = new URL(request.url);
@@ -76,7 +76,7 @@ export async function handleAnnouncementRoutes(request, env, path, method) {
         ).bind(generateId('log', 8), auth.user.id, `Published notice "${title.trim()}" for ${targetClass} (auto-expires ${expiresAt})`),
       ]);
 
-      broadcastNotificationEvent({
+      await emitNotification(env, ctx, {
         id: `notif_${id}`,
         category: 'announcement',
         title: `New Notice: ${title.trim()}`,

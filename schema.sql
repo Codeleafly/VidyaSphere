@@ -386,3 +386,19 @@ CREATE TABLE IF NOT EXISTS homework (
 CREATE INDEX IF NOT EXISTS idx_notes_storage_pending ON notes(storage_state, is_encrypted, note_type);
 CREATE INDEX IF NOT EXISTS idx_messages_storage_pending ON messages(storage_state, is_encrypted, has_attachment);
 CREATE INDEX IF NOT EXISTS idx_chat_archives_channel ON chat_archives(channel, last_msg_at DESC);
+
+-- PHASE 8: Native Web Push Subscriptions (RFC 8291 VAPID Background Notifications)
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    endpoint TEXT UNIQUE NOT NULL,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    push_version TEXT DEFAULT 'v2_webpush',
+    user_agent TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_push_subs_user ON push_subscriptions(user_id);

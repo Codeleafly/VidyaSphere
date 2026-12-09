@@ -125,12 +125,12 @@ export default {
 
         // Announcements (Public read & Admin publish)
         if (path === '/api/announcements' || path.startsWith('/api/admin/announcements')) {
-          return await handleAnnouncementRoutes(request, env, path, method);
+          return await handleAnnouncementRoutes(request, env, path, method, ctx);
         }
 
         // Phase 5 & 6: Examination Schedules & Class Teacher Unit Tests
         if (path === '/api/exams' || path.startsWith('/api/admin/exams') || path.startsWith('/api/teacher/exams')) {
-          return await handleExamsRoutes(request, env, path, method);
+          return await handleExamsRoutes(request, env, path, method, ctx);
         }
 
         // Phase 6: Teacher Studio & Class Teacher Scoped Endpoints
@@ -140,13 +140,13 @@ export default {
 
         // Phase 6: Lessons, MCQ Quizzes & Homework
         if (path === '/api/lessons' || path.startsWith('/api/lessons/')) {
-          return await handleLessonsRoutes(request, env, path, method);
+          return await handleLessonsRoutes(request, env, path, method, ctx);
         }
         if (path === '/api/quizzes' || path.startsWith('/api/quizzes/')) {
-          return await handleQuizzesRoutes(request, env, path, method);
+          return await handleQuizzesRoutes(request, env, path, method, ctx);
         }
         if (path === '/api/homework' || path.startsWith('/api/homework/')) {
-          return await handleHomeworkRoutes(request, env, path, method);
+          return await handleHomeworkRoutes(request, env, path, method, ctx);
         }
 
         // Administrative Core
@@ -156,12 +156,12 @@ export default {
 
         // Phase 2: Academic Notes
         if (path.startsWith('/api/notes')) {
-          return await handleNotesRoutes(request, env, path, method);
+          return await handleNotesRoutes(request, env, path, method, ctx);
         }
 
         // Phase 3: Academic Q&A
         if (path.startsWith('/api/qa/')) {
-          return await handleQARoutes(request, env, path, method);
+          return await handleQARoutes(request, env, path, method, ctx);
         }
 
         // Phase 3: School Polls & Elections
@@ -171,12 +171,12 @@ export default {
 
         // Phase 4: Realtime School Chat
         if (path.startsWith('/api/chat/')) {
-          return await handleChatRoutes(request, env, path, method);
+          return await handleChatRoutes(request, env, path, method, ctx);
         }
 
-        // Realtime Notifications Feed
+        // Realtime Notifications Feed & Web Push
         if (path.startsWith('/api/notifications/')) {
-          return await handleNotificationRoutes(request, env, path, method);
+          return await handleNotificationRoutes(request, env, path, method, ctx);
         }
 
         // Student Directory & Classmate Discovery (Active Students & Admins)
