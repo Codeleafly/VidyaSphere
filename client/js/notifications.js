@@ -3,7 +3,7 @@
  * - Zero external dependencies; pure Native WebSockets, Service Worker PushManager,
  *   Notification API, BroadcastChannel & Web Audio API
  * - Supports background Web Push when browser is closed AND reliable foreground alerts
- * - Visibility-gated 15s polling across all pages (including chat.html) to catch multi-isolate events
+ * - Adaptive visibility-gated polling (60s with WebSocket/Push, 45s fallback) to conserve D1 reads
  */
 
 import { apiRequest } from '/js/api.js';
@@ -16,7 +16,9 @@ const PROMPT_SNOOZE_KEY = 'vs_notif_prompt_snoozed';
 const SYNC_CHANNEL_NAME = 'vidyasphere_notif_sync';
 const MAX_ITEMS = 40;
 const MAX_SEEN_IDS = 150;
-const POLL_INTERVAL_MS = 15000;
+const POLL_INTERVAL_REALTIME_MS = 60000;
+const POLL_INTERVAL_FALLBACK_MS = 45000;
+const MIN_VISIBILITY_SYNC_GAP_MS = 15000;
 
 const state = {
   user: null,
@@ -38,6 +40,7 @@ const state = {
   wsReconnectTimer: null,
   wsReconnectAttempts: 0,
   pollTimer: null,
+  lastFeedAttemptMs: 0,
   isFetchingFeed: false,
 };
 
@@ -1045,9 +1048,12 @@ export function closeNotifDrawer() {
   drawer.classList.remove('flex');
 }
 
-async function syncFeed({ triggerLiveAlerts = false } = {}) {
+async function syncFeed({ triggerLiveAlerts = false, minGapMs = 0 } = {}) {
   if (state.isFetchingFeed || !state.user) return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const nowMs = Date.now();
+  if (minGapMs > 0 && nowMs - state.lastFeedAttemptMs < minGapMs) return;
+  state.lastFeedAttemptMs = nowMs;
   state.isFetchingFeed = true;
   try {
     const useSince = Boolean(state.lastSyncIso);
@@ -1198,6 +1204,29 @@ export function renderNotificationBellHtml({ className = '' } = {}) {
   `;
 }
 
+function getAdaptivePollIntervalMs() {
+  const hasRealtime = Boolean(
+    state.useExternalWs ||
+    state.pushSubscribed ||
+    (state.ws && state.ws.readyState === WebSocket.OPEN)
+  );
+  return hasRealtime ? POLL_INTERVAL_REALTIME_MS : POLL_INTERVAL_FALLBACK_MS;
+}
+
+function scheduleNextPoll() {
+  if (state.pollTimer) {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = null;
+  }
+  state.pollTimer = setTimeout(async () => {
+    state.pollTimer = null;
+    if (document.visibilityState === 'visible') {
+      await syncFeed({ triggerLiveAlerts: true, minGapMs: MIN_VISIBILITY_SYNC_GAP_MS });
+    }
+    scheduleNextPoll();
+  }, getAdaptivePollIntervalMs());
+}
+
 export function initNotifications(user, { useExternalWs = false } = {}) {
   if (!user) return;
   state.user = user;
@@ -1224,20 +1253,16 @@ export function initNotifications(user, { useExternalWs = false } = {}) {
       checkAndSyncPushStatus({ allowPrompt: true });
     });
 
-    if (state.pollTimer) clearInterval(state.pollTimer);
-    state.pollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        syncFeed({ triggerLiveAlerts: true });
-      }
-    }, POLL_INTERVAL_MS);
+    scheduleNextPoll();
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        syncFeed({ triggerLiveAlerts: true });
+        syncFeed({ triggerLiveAlerts: true, minGapMs: MIN_VISIBILITY_SYNC_GAP_MS });
         checkAndSyncPushStatus({ allowPrompt: false });
         if (!state.useExternalWs && (!state.ws || (state.ws.readyState !== WebSocket.OPEN && state.ws.readyState !== WebSocket.CONNECTING))) {
           connectNotificationSocket();
         }
+        scheduleNextPoll();
       }
     });
 

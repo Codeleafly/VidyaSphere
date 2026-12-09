@@ -7,7 +7,7 @@
  * - Local dev / test fallback: skips GitHub API cleanly when GITHUB_PAT is absent
  */
 
-import { compressData, toUint8Array, parseUtcTimestamp } from './compression.js';
+import { compressData, decompressData, toUint8Array, parseUtcTimestamp, decodeBase64Strict } from './compression.js';
 import { generateId } from '../auth/crypto.js';
 
 function getFetchImpl(env) {
@@ -342,11 +342,23 @@ export async function streamGitHubReleaseAsset(env, releaseAssetUrl, assetId = n
   // Use authenticated GitHub Releases Asset API when PAT & assetId exist (works even if public CDN returns 404)
   let lastApiRes = null;
   if (cfg.enabled && assetId) {
-    const apiUrl = `https://api.github.com/repos/${cfg.repo}/releases/assets/${encodeURIComponent(String(assetId))}`;
-    lastApiRes = await fetchImpl(apiUrl, {
+    let currentUrl = `https://api.github.com/repos/${cfg.repo}/releases/assets/${encodeURIComponent(String(assetId))}`;
+    lastApiRes = await fetchImpl(currentUrl, {
       method: 'GET',
       headers: ghHeaders(cfg.pat, { 'Accept': 'application/octet-stream' }),
+      redirect: 'manual',
     });
+    for (let hop = 0; hop < 3 && lastApiRes.status >= 300 && lastApiRes.status < 400; hop++) {
+      const loc = lastApiRes.headers.get('location');
+      if (!loc) break;
+      try { await lastApiRes.body?.cancel?.(); } catch { /* ignore */ }
+      currentUrl = new URL(loc, currentUrl).toString();
+      lastApiRes = await fetchImpl(currentUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'VidyaSphere-Edge-Worker/2.1' },
+        redirect: 'manual',
+      });
+    }
     if (lastApiRes.ok) return lastApiRes;
   }
 
@@ -647,10 +659,31 @@ export async function encryptPayloadToRepoTxt(payloadObj, meta = {}) {
   return { fileText: header, encKey, encIv };
 }
 
+async function getRepoFileSha(env, repoPath) {
+  const cfg = getGitHubConfig(env);
+  if (!cfg.enabled || !repoPath) return null;
+  const fetchImpl = getFetchImpl(env);
+  const encodedPath = repoPath.split('/').map(encodeURIComponent).join('/');
+  const url = `https://api.github.com/repos/${cfg.repo}/contents/${encodedPath}`;
+  try {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers: ghHeaders(cfg.pat, { 'Accept': 'application/vnd.github+json' }),
+    });
+    if (!res.ok) return null;
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('json')) return null;
+    const data = await res.json();
+    return data?.sha || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Commit an encrypted .enc.txt file to the GitHub storage repository via Contents API.
+ * Commit or update an encrypted .enc.txt file in the GitHub storage repository via Contents API.
  */
-export async function putRepoEncryptedTxtFile(env, repoPath, fileText, commitMessage) {
+export async function putRepoEncryptedTxtFile(env, repoPath, fileText, commitMessage, sha = null) {
   const cfg = getGitHubConfig(env);
   if (!cfg.enabled) throw new Error('GITHUB_PAT is not configured');
 
@@ -659,14 +692,25 @@ export async function putRepoEncryptedTxtFile(env, repoPath, fileText, commitMes
   const url = `https://api.github.com/repos/${cfg.repo}/contents/${encodedPath}`;
   const contentB64 = bytesToBase64(new TextEncoder().encode(fileText));
 
-  const res = await fetchImpl(url, {
-    method: 'PUT',
-    headers: ghHeaders(cfg.pat, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      message: commitMessage,
-      content: contentB64,
-    }),
-  });
+  const sendPut = async (targetSha) => {
+    const payload = { message: commitMessage, content: contentB64 };
+    if (targetSha) payload.sha = targetSha;
+    return await fetchImpl(url, {
+      method: 'PUT',
+      headers: ghHeaders(cfg.pat, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    });
+  };
+
+  let res = await sendPut(sha);
+  if (res.status === 409 || res.status === 422) {
+    const liveSha = await getRepoFileSha(env, repoPath);
+    if (!sha && liveSha) {
+      res = await sendPut(liveSha);
+    } else if (sha && liveSha !== sha) {
+      res = await sendPut(liveSha || null);
+    }
+  }
 
   if (!res.ok) {
     const errTxt = await res.text().catch(() => '');
@@ -678,6 +722,148 @@ export async function putRepoEncryptedTxtFile(env, repoPath, fileText, commitMes
     sha: data.content?.sha || null,
     rawUrl: data.content?.download_url || `https://raw.githubusercontent.com/${cfg.repo}/main/${repoPath}`,
   };
+}
+
+export async function deleteRepoFile(env, repoPath, commitMessage, sha = null) {
+  const cfg = getGitHubConfig(env);
+  if (!cfg.enabled || !repoPath) return { deleted: false, skipped: true };
+  const fetchImpl = getFetchImpl(env);
+  const encodedPath = repoPath.split('/').map(encodeURIComponent).join('/');
+  const url = `https://api.github.com/repos/${cfg.repo}/contents/${encodedPath}`;
+  const targetSha = sha || await getRepoFileSha(env, repoPath);
+  if (!targetSha) return { deleted: false };
+
+  const sendDelete = (useSha) => fetchImpl(url, {
+    method: 'DELETE',
+    headers: ghHeaders(cfg.pat, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ message: commitMessage, sha: useSha }),
+  });
+
+  try {
+    let res = await sendDelete(targetSha);
+    if (res.status === 409) {
+      const liveSha = await getRepoFileSha(env, repoPath);
+      if (!liveSha) return { deleted: true };
+      if (liveSha !== targetSha) res = await sendDelete(liveSha);
+    }
+    return { deleted: res.ok || res.status === 404 };
+  } catch (err) {
+    return { deleted: false, error: err.message };
+  }
+}
+
+export async function decryptRepoTxtArchive(rawText, encKeyB64, encIvB64) {
+  const txt = String(rawText || '');
+  const split = txt.match(/\r?\n\r?\n/);
+  const cipherB64 = (split ? txt.slice(split.index + split[0].length) : txt).replace(/\s+/g, '');
+  const cipherBytes = decodeBase64Strict(cipherB64);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    decodeBase64Strict(encKeyB64),
+    { name: 'AES-GCM' },
+    false,
+    ['decrypt']
+  );
+  const decBuf = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: decodeBase64Strict(encIvB64) },
+    key,
+    cipherBytes
+  );
+  const u8 = new Uint8Array(decBuf);
+  const isGzip = u8.length >= 2 && u8[0] === 0x1f && u8[1] === 0x8b;
+  const plainBuf = isGzip ? await decompressData(u8) : decBuf;
+  return JSON.parse(new TextDecoder().decode(plainBuf));
+}
+
+export async function findArchivedChatMessage(env, msgId, { matchChannels = null } = {}) {
+  if (!msgId) return null;
+  const pageSize = 50;
+  const maxPages = 10;
+
+  for (let page = 0; page < maxPages; page++) {
+    let archives = [];
+    const offset = page * pageSize;
+    try {
+      if (Array.isArray(matchChannels) && matchChannels.length > 0) {
+        const ph = matchChannels.map(() => '?').join(',');
+        const res = await env.DB.prepare(
+          `SELECT * FROM chat_archives WHERE channel IN (${ph}) ORDER BY last_msg_at DESC, created_at DESC, rowid DESC LIMIT ? OFFSET ?`
+        ).bind(...matchChannels, pageSize, offset).all();
+        archives = res.results || [];
+      } else {
+        const res = await env.DB.prepare(
+          `SELECT * FROM chat_archives ORDER BY last_msg_at DESC, created_at DESC, rowid DESC LIMIT ? OFFSET ?`
+        ).bind(pageSize, offset).all();
+        archives = res.results || [];
+      }
+    } catch {
+      return null;
+    }
+
+    if (archives.length === 0) break;
+
+    for (const arch of archives) {
+      try {
+        const ghRes = await streamRawRepoFile(env, arch.raw_url, arch.repo_path);
+        if (!ghRes.ok) continue;
+        const payload = await decryptRepoTxtArchive(await ghRes.text(), arch.enc_key, arch.enc_iv);
+        if (!Array.isArray(payload?.messages)) continue;
+        const idx = payload.messages.findIndex(m => m && m.id === msgId);
+        if (idx !== -1) {
+          return {
+            archive: arch,
+            payload,
+            messageIndex: idx,
+            message: payload.messages[idx],
+          };
+        }
+      } catch { /* skip unreadable archive */ }
+    }
+
+    if (archives.length < pageSize) break;
+  }
+  return null;
+}
+
+export async function saveUpdatedChatArchive(env, archiveRow, payload, commitMessage) {
+  const list = Array.isArray(payload?.messages) ? payload.messages : [];
+  if (list.length === 0) {
+    await deleteRepoFile(env, archiveRow.repo_path, commitMessage, archiveRow.github_sha);
+    await env.DB.prepare(`DELETE FROM chat_archives WHERE id = ?`).bind(archiveRow.id).run();
+    return { deletedArchive: true };
+  }
+
+  const { fileText, encKey, encIv } = await encryptPayloadToRepoTxt(
+    { ...payload, messages: list },
+    { type: 'chat', channel: archiveRow.channel, count: list.length }
+  );
+  const committed = await putRepoEncryptedTxtFile(
+    env,
+    archiveRow.repo_path,
+    fileText,
+    commitMessage,
+    archiveRow.github_sha || null
+  );
+
+  const firstMsgAt = list[0]?.created_at || archiveRow.first_msg_at;
+  const lastMsgAt = list[list.length - 1]?.created_at || archiveRow.last_msg_at;
+
+  await env.DB.prepare(
+    `UPDATE chat_archives
+     SET github_sha = ?, raw_url = ?, enc_key = ?, enc_iv = ?, message_count = ?, first_msg_at = ?, last_msg_at = ?
+     WHERE id = ?`
+  ).bind(
+    committed.sha,
+    committed.rawUrl,
+    encKey,
+    encIv,
+    list.length,
+    firstMsgAt,
+    lastMsgAt,
+    archiveRow.id
+  ).run();
+
+  return { deletedArchive: false, sha: committed.sha, rawUrl: committed.rawUrl };
 }
 
 export async function streamRawRepoFile(env, rawUrl, repoPath = null) {

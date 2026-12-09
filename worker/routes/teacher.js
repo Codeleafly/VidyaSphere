@@ -61,8 +61,8 @@ export async function handleTeacherRoutes(request, env, path, method) {
     });
   }
 
-  // PUT /api/teacher/settings - Toggle Student DM permission
-  if (path === '/api/teacher/settings' && (method === 'PUT' || method === 'POST')) {
+  // PUT / PATCH /api/teacher/settings - Toggle Student DM permission
+  if (path === '/api/teacher/settings' && (method === 'PUT' || method === 'PATCH' || method === 'POST')) {
     try {
       const body = await request.json();
       const allowStudentDms = body.allowStudentDms === false || body.allowStudentDms === 0 ? 0 : 1;

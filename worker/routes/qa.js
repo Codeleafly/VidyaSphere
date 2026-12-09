@@ -3,7 +3,7 @@
  * Peer homework help with Accepted Solution + Teacher Verified & Faculty Endorsed Authority
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, safeDecodeParam } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { emitNotification } from '../utils/webPush.js';
@@ -109,6 +109,41 @@ export async function handleQARoutes(request, env, path, method, ctx = null) {
     }
   }
 
+  // PUT / PATCH /api/qa/questions/:id - Author or Admin edits question
+  if (path.startsWith('/api/qa/questions/') && !path.includes('/answers') && (method === 'PUT' || method === 'PATCH')) {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    const id = safeDecodeParam(path.replace('/api/qa/questions/', '').replace(/\/+$/, '').trim());
+    if (!id || id.includes('/')) return errorResponse('Invalid question ID', 400);
+    const existing = await env.DB.prepare(`SELECT * FROM questions WHERE id = ?`).bind(id).first();
+    if (!existing) return errorResponse('Question not found', 404);
+
+    if (existing.author_id !== auth.user.id && auth.user.role !== 'admin') {
+      return errorResponse('Forbidden: You can only edit your own questions', 403);
+    }
+
+    try {
+      const body = await request.json();
+      const cleanTitle = String(body.title !== undefined ? body.title : existing.title).trim();
+      const cleanDesc = String(body.description !== undefined ? body.description : existing.description).trim();
+      const cleanSubject = String(body.subject !== undefined ? body.subject : existing.subject).trim();
+      const cleanClass = String(body.className !== undefined ? body.className : existing.class_name).trim();
+
+      if (!cleanTitle || !cleanDesc || !cleanSubject || !cleanClass) {
+        return errorResponse('Title, description, subject, and class are required', 400);
+      }
+
+      await env.DB.prepare(
+        `UPDATE questions SET title = ?, description = ?, subject = ?, class_name = ? WHERE id = ?`
+      ).bind(cleanTitle, cleanDesc, cleanSubject, cleanClass, id).run();
+
+      return successResponse({ id, title: cleanTitle }, 'Question updated successfully');
+    } catch (err) {
+      return errorResponse(`Question update error: ${err.message}`, 500);
+    }
+  }
+
   // DELETE /api/qa/questions/:id - Author or Admin deletes question and its answers
   if (path.startsWith('/api/qa/questions/') && !path.includes('/answers') && method === 'DELETE') {
     const auth = await authenticate(request, env);
@@ -172,6 +207,34 @@ export async function handleQARoutes(request, env, path, method, ctx = null) {
       return successResponse({ id: answerId }, 'Answer submitted successfully', 201);
     } catch (err) {
       return errorResponse(`Answer error: ${err.message}`, 500);
+    }
+  }
+
+  // PUT / PATCH /api/qa/answers/:id - Author or Admin edits an answer
+  if (path.startsWith('/api/qa/answers/') && !path.endsWith('/accept') && !path.endsWith('/endorse') && (method === 'PUT' || method === 'PATCH')) {
+    const auth = await authenticate(request, env);
+    if (auth.error) return auth.error;
+
+    const answerId = safeDecodeParam(path.replace('/api/qa/answers/', '').replace(/\/+$/, '').trim());
+    if (!answerId || answerId.includes('/')) return errorResponse('Invalid answer ID', 400);
+    const existing = await env.DB.prepare(`SELECT * FROM answers WHERE id = ?`).bind(answerId).first();
+    if (!existing) return errorResponse('Answer not found', 404);
+
+    if (existing.author_id !== auth.user.id && auth.user.role !== 'admin') {
+      return errorResponse('Forbidden: You can only edit your own answers', 403);
+    }
+
+    try {
+      const body = await request.json();
+      const cleanText = String(body.answerText ?? body.text ?? '').trim();
+      if (!cleanText) {
+        return errorResponse('Answer text cannot be empty', 400);
+      }
+
+      await env.DB.prepare(`UPDATE answers SET answer_text = ? WHERE id = ?`).bind(cleanText, answerId).run();
+      return successResponse({ id: answerId, answerText: cleanText }, 'Answer updated successfully');
+    } catch (err) {
+      return errorResponse(`Answer update error: ${err.message}`, 500);
     }
   }
 

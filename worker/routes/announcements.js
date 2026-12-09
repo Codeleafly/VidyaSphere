@@ -5,7 +5,7 @@
  * - Teachers can post/delete notices scoped strictly to classes they teach/manage
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, safeDecodeParam } from '../utils/response.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
 import { canTeacherManageClass } from '../utils/teacherScope.js';
@@ -90,6 +90,67 @@ export async function handleAnnouncementRoutes(request, env, path, method, ctx =
       return successResponse({ id, expiresAt }, 'Announcement published (auto-deletes after 30 days)', 201);
     } catch (err) {
       return errorResponse(`Announcement creation error: ${err.message}`, 500);
+    }
+  }
+
+  // PUT / PATCH /api/admin/announcements/:id - Edit existing announcement (Admins or Scoped Teachers)
+  if (path.startsWith('/api/admin/announcements/') && (method === 'PUT' || method === 'PATCH')) {
+    const auth = await authenticate(request, env, ['admin', 'teacher']);
+    if (auth.error) return auth.error;
+
+    const id = safeDecodeParam(path.replace('/api/admin/announcements/', '').replace(/\/+$/, '').trim());
+    if (!id || id.includes('/')) return errorResponse('Announcement ID is required', 400);
+
+    const existing = await env.DB.prepare(
+      `SELECT a.*, p.role as author_role
+       FROM announcements a
+       LEFT JOIN profiles p ON a.author_id = p.id
+       WHERE a.id = ?`
+    ).bind(id).first();
+    if (!existing) return errorResponse('Announcement not found', 404);
+
+    if (auth.user.role === 'teacher') {
+      if (!canTeacherManageClass(auth.user, existing.target_class)) {
+        return errorResponse('Forbidden: Teachers can only edit notices in classes they teach or manage.', 403);
+      }
+      if (existing.author_role === 'admin' && existing.author_id !== auth.user.id) {
+        return errorResponse('Forbidden: Teachers cannot edit official Administrator notices.', 403);
+      }
+    }
+
+    try {
+      const body = await request.json();
+      const nextTitle = String(body.title !== undefined ? body.title : existing.title).trim();
+      const nextContent = String(body.content !== undefined ? body.content : existing.content).trim();
+      const nextPriority = String(body.priority !== undefined ? body.priority : existing.priority).trim();
+      const nextTargetClass = String(body.targetClass !== undefined ? body.targetClass : existing.target_class).trim();
+      const nextPinned = body.isPinned !== undefined ? (body.isPinned ? 1 : 0) : existing.is_pinned;
+
+      if (!nextTitle || !nextContent) {
+        return errorResponse('Announcement title and content are required', 400);
+      }
+      if (!['general', 'urgent', 'exam', 'holiday'].includes(nextPriority)) {
+        return errorResponse('Invalid priority value', 400);
+      }
+      if (auth.user.role === 'teacher' && !canTeacherManageClass(auth.user, nextTargetClass)) {
+        return errorResponse(`Forbidden: Teachers can only publish notices for their assigned classes (not "${nextTargetClass}").`, 403);
+      }
+
+      await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE announcements
+           SET title = ?, content = ?, priority = ?, target_class = ?, is_pinned = ?
+           WHERE id = ?`
+        ).bind(nextTitle, nextContent, nextPriority, nextTargetClass, nextPinned, id),
+        env.DB.prepare(
+          `INSERT INTO audit_logs (id, action, actor_id, details)
+           VALUES (?, 'ANNOUNCEMENT_UPDATED', ?, ?)`
+        ).bind(generateId('log', 8), auth.user.id, `Updated notice "${nextTitle}" (${id}) for ${nextTargetClass}`),
+      ]);
+
+      return successResponse({ id, title: nextTitle, targetClass: nextTargetClass }, 'Announcement updated successfully');
+    } catch (err) {
+      return errorResponse(`Announcement update error: ${err.message}`, 500);
     }
   }
 

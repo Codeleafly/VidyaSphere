@@ -27,8 +27,8 @@ let lastActivityPersistedMs = 0;
 function recordWorkerActivity(env, ctx) {
   const now = Date.now();
   lastActivityMs = now;
-  // Throttle D1 activity timestamp writes to at most once every 5 mins to conserve Free Tier writes
-  if (env?.DB && now - lastActivityPersistedMs >= 5 * 60 * 1000) {
+  // Throttle D1 activity timestamp writes to at most once every 15 mins to conserve D1 writes/reads
+  if (env?.DB && now - lastActivityPersistedMs >= 15 * 60 * 1000) {
     lastActivityPersistedMs = now;
     const p = env.DB.prepare(
       `INSERT INTO school_settings (key, value, updated_at) VALUES ('last_activity_ms', ?, CURRENT_TIMESTAMP)
@@ -269,18 +269,38 @@ export default {
         env.DB.prepare(`DELETE FROM announcements WHERE (expires_at IS NOT NULL AND datetime(expires_at) < datetime('now')) OR (expires_at IS NULL AND datetime(created_at) < datetime('now', '-30 days'))`),
       ]);
 
-      // 3. Stage 2 Batch Migration: d1_pending files -> Public GitHub Releases + D1 BLOB cleanup
-      const migration = await migratePendingStorageToGitHub(env, { maxItems: 20, includeLegacy: true });
+      // 2. Single lightweight EXISTS pre-check to skip Stage-2 migration & archiving when idle
+      let precheck = null;
+      try {
+        precheck = await env.DB.prepare(`
+          SELECT
+            (EXISTS(SELECT 1 FROM notes WHERE note_type = 'file' AND storage_state = 'd1_pending' LIMIT 1)
+             OR EXISTS(SELECT 1 FROM messages WHERE has_attachment = 1 AND storage_state = 'd1_pending' LIMIT 1)
+             OR EXISTS(SELECT 1 FROM note_files LIMIT 1)
+             OR EXISTS(SELECT 1 FROM message_attachment_chunks LIMIT 1)) as hasPending,
+            (EXISTS(SELECT 1 FROM messages WHERE is_pinned = 0 AND datetime(created_at) <= datetime('now', '-20 minutes') LIMIT 1)
+             OR EXISTS(SELECT 1 FROM audit_logs WHERE datetime(created_at) <= datetime('now', '-20 minutes') LIMIT 1)) as hasArchivable,
+            (SELECT value FROM school_settings WHERE key = 'last_activity_ms') as lastActivityVal
+        `).first();
+      } catch {
+        precheck = { hasPending: 1, hasArchivable: 1, lastActivityVal: null };
+      }
 
-      // 4. Archive unpinned chat messages & audit logs (>20 min staging) -> GitHub repo .enc.txt
-      const archive = await archiveChatAndAuditToGitHub(env, { stagingAgeMinutes: 20 });
+      // 3. Stage 2 Batch Migration: d1_pending files -> VidyaSphere Cloud Releases + D1 BLOB cleanup
+      const migration = (!precheck || precheck.hasPending)
+        ? await migratePendingStorageToGitHub(env, { maxItems: 20, includeLegacy: true })
+        : { skipped: 'idle_no_pending' };
+
+      // 4. Archive unpinned chat messages & audit logs (>20 min staging) -> encrypted cloud archive
+      const archive = (!precheck || precheck.hasArchivable)
+        ? await archiveChatAndAuditToGitHub(env, { stagingAgeMinutes: 20 })
+        : { skipped: 'idle_no_archivable' };
 
       // 5. Idle >= 15 min Worker memory/socket reset
       let effectiveLastMs = lastActivityMs;
-      try {
-        const row = await env.DB.prepare(`SELECT value FROM school_settings WHERE key = 'last_activity_ms'`).first();
-        if (row?.value) effectiveLastMs = Math.max(effectiveLastMs, Number(row.value) || 0);
-      } catch { /* ignore */ }
+      if (precheck?.lastActivityVal) {
+        effectiveLastMs = Math.max(effectiveLastMs, Number(precheck.lastActivityVal) || 0);
+      }
 
       let idleResetSockets = 0;
       const isIdle15Min = (nowMs - effectiveLastMs) >= 15 * 60 * 1000;

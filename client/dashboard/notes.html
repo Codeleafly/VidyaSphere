@@ -128,6 +128,7 @@
         <div id="direct-file-box" class="hidden">
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Select PDF or Image (Max 25MB)</label>
           <input type="file" id="up-file" accept="application/pdf,image/*" class="w-full text-xs text-slate-500 file:mr-2 file:py-2 file:px-3.5 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-[var(--md-primary-container)] file:text-[var(--md-on-primary-container)]">
+          <p id="up-file-edit-hint" class="hidden text-[10px] text-sky-700 font-semibold mt-1">Existing file on VidyaSphere Cloud is preserved unless you pick a new file to replace it.</p>
           <p id="direct-quota-msg" class="text-[10px] text-emerald-700 font-medium mt-1">Valid for full academic year on VidyaSphere Cloud (max 10/day for students, 20/day for teachers).</p>
         </div>
 
@@ -205,11 +206,23 @@
       if (r) r.checked = true;
     }
 
+    function ensureSelectOption(selectEl, val) {
+      if (!selectEl || !val) return;
+      if (!Array.from(selectEl.options).some(o => o.value === val)) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = val;
+        selectEl.appendChild(opt);
+      }
+      selectEl.value = val;
+    }
+
     const closeModal = () => {
       uploadModal.classList.add('hidden');
       uploadModal.classList.remove('flex');
       editingOriginalType = null;
       document.getElementById('up-edit-id').value = '';
+      document.getElementById('up-file-edit-hint')?.classList.add('hidden');
       document.getElementById('upload-modal-title').textContent = 'Upload Study Material';
       document.getElementById('up-submit-btn').textContent = 'Publish to Library';
     };
@@ -217,6 +230,7 @@
       uploadForm.reset();
       editingOriginalType = null;
       document.getElementById('up-edit-id').value = '';
+      document.getElementById('up-file-edit-hint')?.classList.add('hidden');
       document.getElementById('upload-modal-title').textContent = 'Upload Study Material';
       document.getElementById('up-submit-btn').textContent = 'Publish to Library';
       setNoteModeUi(true);
@@ -415,16 +429,14 @@
             editingOriginalType = note.note_type || 'drive_link';
             document.getElementById('up-edit-id').value = note.id;
             document.getElementById('up-title').value = note.title || '';
-            if (note.class_name && !Array.from(upClassEl.options).some(o => o.value === note.class_name)) {
-              upClassEl.innerHTML += `<option value="${escapeHtml(note.class_name)}">${escapeHtml(note.class_name)}</option>`;
-            }
-            upClassEl.value = note.class_name || 'Class 10';
-            document.getElementById('up-subject').value = note.subject || '';
+            ensureSelectOption(upClassEl, note.class_name || 'Class 10');
+            ensureSelectOption(document.getElementById('up-subject'), note.subject || '');
             document.getElementById('up-chapter').value = note.chapter || '';
             document.getElementById('up-desc').value = note.description || '';
             document.getElementById('up-drive-url').value = note.drive_url || '';
             const upFileInp = document.getElementById('up-file');
             if (upFileInp) upFileInp.value = '';
+            document.getElementById('up-file-edit-hint')?.classList.toggle('hidden', editingOriginalType !== 'file');
             setNoteModeUi(note.note_type === 'drive_link');
             document.getElementById('upload-modal-title').textContent = 'Edit Study Material';
             document.getElementById('up-submit-btn').textContent = 'Save Changes';

@@ -5,6 +5,19 @@
 import { apiRequest } from '/js/api.js';
 import { escapeHtml, formatDate, initIcons, showToast, renderRoleBadgeHtml } from '/js/ui.js';
 
+let adminNoticesCache = [];
+
+export function resetAdminNoticeForm() {
+  document.getElementById('create-ann-form')?.reset();
+  const idEl = document.getElementById('ann-edit-id');
+  if (idEl) idEl.value = '';
+  const heading = document.getElementById('ann-form-heading');
+  if (heading) heading.textContent = 'Publish Official Circular';
+  const submitBtn = document.getElementById('ann-submit-btn');
+  if (submitBtn) submitBtn.textContent = 'Publish Official Circular';
+  document.getElementById('ann-cancel-edit-btn')?.classList.add('hidden');
+}
+
 export async function loadAdminNotices() {
   const container = document.getElementById('admin-notices-container');
   const countBadge = document.getElementById('notice-count-badge');
@@ -13,6 +26,7 @@ export async function loadAdminNotices() {
   try {
     const res = await apiRequest('/announcements');
     const list = res.announcements || [];
+    adminNoticesCache = list;
     if (countBadge) countBadge.textContent = `${list.length} active`;
 
     if (list.length === 0) {
@@ -55,15 +69,45 @@ export async function loadAdminNotices() {
               <span>• ${escapeHtml(formatDate(ann.created_at))}</span>
             </p>
           </div>
-          <button class="delete-ann-btn shrink-0 min-h-[28px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] flex items-center gap-1 transition"
-            data-id="${escapeHtml(ann.id)}" data-title="${escapeHtml(ann.title)}">
-            <i data-lucide="trash-2" class="w-3 h-3"></i> Delete
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button class="edit-ann-btn min-h-[28px] px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-[11px] flex items-center gap-1 transition"
+              data-id="${escapeHtml(ann.id)}">
+              <i data-lucide="pencil" class="w-3 h-3"></i> Edit
+            </button>
+            <button class="delete-ann-btn min-h-[28px] px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] flex items-center gap-1 transition"
+              data-id="${escapeHtml(ann.id)}" data-title="${escapeHtml(ann.title)}">
+              <i data-lucide="trash-2" class="w-3 h-3"></i> Delete
+            </button>
+          </div>
         </div>
       `;
     }).join('');
 
     initIcons();
+
+    container.querySelectorAll('.edit-ann-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ann = adminNoticesCache.find(a => a.id === btn.dataset.id);
+        if (!ann) return;
+        document.getElementById('ann-edit-id').value = ann.id;
+        document.getElementById('ann-title').value = ann.title || '';
+        document.getElementById('ann-content').value = ann.content || '';
+        document.getElementById('ann-priority').value = ann.priority || 'general';
+        const targetSel = document.getElementById('ann-target-class');
+        if (targetSel && ann.target_class && !Array.from(targetSel.options).some(o => o.value === ann.target_class)) {
+          const opt = document.createElement('option');
+          opt.value = ann.target_class;
+          opt.textContent = ann.target_class;
+          targetSel.appendChild(opt);
+        }
+        if (targetSel) targetSel.value = ann.target_class || 'all';
+        document.getElementById('ann-pinned').checked = ann.is_pinned === 1;
+        document.getElementById('ann-form-heading').textContent = 'Edit Published Circular';
+        document.getElementById('ann-submit-btn').textContent = 'Update Circular';
+        document.getElementById('ann-cancel-edit-btn')?.classList.remove('hidden');
+        document.getElementById('create-ann-form')?.scrollIntoView({ behavior: 'smooth' });
+      });
+    });
 
     container.querySelectorAll('.delete-ann-btn').forEach(btn => {
       btn.addEventListener('click', async () => {

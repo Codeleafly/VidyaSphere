@@ -13,12 +13,23 @@ let editingNoteOrigType = null;
 let onRefreshOverview = () => {};
 let teacherUser = null;
 
+function ensureSelectOption(selectEl, val) {
+  if (!selectEl || !val) return;
+  if (!Array.from(selectEl.options).some(o => o.value === val)) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = val;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = val;
+}
+
 export function openLessonModal(lesson = null) {
   const modal = document.getElementById('lesson-modal');
   document.getElementById('les-id').value = lesson?.id || '';
   document.getElementById('les-title').value = lesson?.title || '';
-  if (lesson?.class_name) document.getElementById('les-class').value = lesson.class_name;
-  if (lesson?.subject) document.getElementById('les-subject').value = lesson.subject;
+  ensureSelectOption(document.getElementById('les-class'), lesson?.class_name);
+  ensureSelectOption(document.getElementById('les-subject'), lesson?.subject);
   document.getElementById('les-chapter').value = lesson?.chapter || '';
   document.getElementById('les-video').value = lesson?.video_url || '';
   document.getElementById('les-resource').value = lesson?.resource_url || '';
@@ -50,13 +61,14 @@ function openTeacherNoteModal(note = null) {
   editingNoteOrigType = note ? (note.note_type || 'drive_link') : null;
   document.getElementById('tn-edit-id').value = note?.id || '';
   document.getElementById('tn-title').value = note?.title || '';
-  if (note?.class_name) document.getElementById('tn-class').value = note.class_name;
-  if (note?.subject) document.getElementById('tn-subject').value = note.subject;
+  ensureSelectOption(document.getElementById('tn-class'), note?.class_name);
+  ensureSelectOption(document.getElementById('tn-subject'), note?.subject);
   document.getElementById('tn-chapter').value = note?.chapter || '';
   document.getElementById('tn-desc').value = note?.description || '';
   document.getElementById('tn-drive').value = note?.drive_url || '';
   const fileEl = document.getElementById('tn-file');
   if (fileEl) fileEl.value = '';
+  document.getElementById('tn-file-edit-hint')?.classList.toggle('hidden', editingNoteOrigType !== 'file');
   setTeacherNoteMode(!note || note.note_type === 'drive_link');
   document.getElementById('t-note-modal-title').textContent = note ? 'Edit Verified Note' : 'Upload Verified Note';
   document.getElementById('tn-submit-btn').textContent = note ? 'Save Changes' : 'Publish Verified Note';
@@ -70,6 +82,7 @@ function closeNoteModal() {
   modal.classList.remove('flex');
   editingNoteOrigType = null;
   document.getElementById('tn-edit-id').value = '';
+  document.getElementById('tn-file-edit-hint')?.classList.add('hidden');
 }
 
 export async function loadTeacherLessons(user) {

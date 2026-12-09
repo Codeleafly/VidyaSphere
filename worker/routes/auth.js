@@ -254,8 +254,8 @@ export async function handleAuthRoutes(request, env, path, method) {
     return successResponse({ user: formatUserProfile(profile) });
   }
 
-  // PUT /api/auth/change-password - Secure self-service password update
-  if (path === '/api/auth/change-password' && (method === 'PUT' || method === 'POST')) {
+  // PUT / PATCH /api/auth/change-password - Secure self-service password update
+  if (path === '/api/auth/change-password' && (method === 'PUT' || method === 'PATCH' || method === 'POST')) {
     const auth = await authenticate(request, env, [], true);
     if (auth.error) return auth.error;
 
@@ -297,8 +297,8 @@ export async function handleAuthRoutes(request, env, path, method) {
     }
   }
 
-  // PUT /api/auth/profile - Update own optional email / teacher bio & designation
-  if (path === '/api/auth/profile' && (method === 'PUT' || method === 'POST')) {
+  // PUT / PATCH /api/auth/profile - Update own optional email / teacher bio & designation
+  if (path === '/api/auth/profile' && (method === 'PUT' || method === 'PATCH' || method === 'POST')) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 
@@ -326,8 +326,8 @@ export async function handleAuthRoutes(request, env, path, method) {
     }
   }
 
-  // PUT /api/auth/preferences - Update user privacy settings (e.g., Teacher Allow Student DMs)
-  if (path === '/api/auth/preferences' && (method === 'PUT' || method === 'POST')) {
+  // PUT / PATCH /api/auth/preferences - Update user privacy settings (e.g., Teacher Allow Student DMs)
+  if (path === '/api/auth/preferences' && (method === 'PUT' || method === 'PATCH' || method === 'POST')) {
     const auth = await authenticate(request, env);
     if (auth.error) return auth.error;
 

@@ -273,8 +273,12 @@
       </div>
 
       <div class="m3-card p-5 max-w-2xl space-y-4">
-        <h3 class="text-sm font-extrabold">Post Class Notice</h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3 id="t-ann-form-heading" class="text-sm font-extrabold">Post Class Notice</h3>
+          <button type="button" id="t-ann-cancel-btn" class="hidden text-xs font-bold text-rose-600">Cancel Edit</button>
+        </div>
         <form id="teacher-notice-form" class="space-y-3">
+          <input type="hidden" id="t-ann-id" value="">
           <div>
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Notice Title</label>
             <input type="text" id="t-ann-title" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-sm" placeholder="e.g. Chapter 5 Revision Worksheet">
@@ -297,7 +301,7 @@
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Message</label>
             <textarea id="t-ann-content" rows="3" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-sm" placeholder="Enter details for students..."></textarea>
           </div>
-          <button type="submit" class="m3-btn-primary px-5 py-2.5 text-xs">Publish Notice</button>
+          <button type="submit" id="t-ann-submit-btn" class="m3-btn-primary px-5 py-2.5 text-xs">Publish Notice</button>
         </form>
       </div>
 
@@ -527,6 +531,7 @@
         </div>
         <div id="tn-file-wrap" class="hidden">
           <input type="file" id="tn-file" accept="application/pdf,image/*" class="w-full text-xs">
+          <p id="tn-file-edit-hint" class="hidden text-[10px] text-sky-700 font-semibold mt-1">Existing file on VidyaSphere Cloud is preserved unless you choose a new file to replace it.</p>
         </div>
         <button type="submit" id="tn-submit-btn" class="m3-btn-primary w-full py-3 text-xs">Publish Verified Note</button>
       </form>

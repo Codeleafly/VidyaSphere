@@ -14,7 +14,7 @@ import {
 import { loadApplications } from '/js/admin/applications.js';
 import { loadStudentAccounts, initQuickPromoter } from '/js/admin/students.js';
 import { loadExamsAdmin, initExamsManager } from '/js/admin/exams.js';
-import { loadAdminNotices } from '/js/admin/notices.js';
+import { loadAdminNotices, resetAdminNoticeForm } from '/js/admin/notices.js';
 
 initM3Theme();
 
@@ -284,21 +284,33 @@ document.getElementById('admin-profile-mob')?.addEventListener('click', () => {
   if (currentAdminUser) openAccountModal(currentAdminUser);
 });
 
+document.getElementById('ann-cancel-edit-btn')?.addEventListener('click', resetAdminNoticeForm);
+
 document.getElementById('create-ann-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
+  const editId = document.getElementById('ann-edit-id')?.value.trim() || '';
+  const payload = {
+    title: document.getElementById('ann-title').value.trim(),
+    content: document.getElementById('ann-content').value.trim(),
+    priority: document.getElementById('ann-priority').value,
+    targetClass: document.getElementById('ann-target-class').value,
+    isPinned: document.getElementById('ann-pinned').checked,
+  };
   try {
-    await apiRequest('/admin/announcements', {
-      method: 'POST',
-      body: {
-        title: document.getElementById('ann-title').value.trim(),
-        content: document.getElementById('ann-content').value.trim(),
-        priority: document.getElementById('ann-priority').value,
-        targetClass: document.getElementById('ann-target-class').value,
-        isPinned: document.getElementById('ann-pinned').checked,
-      },
-    });
-    showToast('Official notice published (auto-deletes after 30 days)!', 'success');
-    e.target.reset();
+    if (editId) {
+      await apiRequest(`/admin/announcements/${encodeURIComponent(editId)}`, {
+        method: 'PUT',
+        body: payload,
+      });
+      showToast('Official notice updated!', 'success');
+    } else {
+      await apiRequest('/admin/announcements', {
+        method: 'POST',
+        body: payload,
+      });
+      showToast('Official notice published (auto-deletes after 30 days)!', 'success');
+    }
+    resetAdminNoticeForm();
     loadAdminNotices();
     loadStats();
   } catch (err) {

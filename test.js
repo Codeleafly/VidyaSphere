@@ -12,6 +12,7 @@ import { runTeacherEcosystemTests } from './tests/teachers.js';
 import { runExtrasVerificationTests } from './tests/extras.js';
 import { runPhase7StorageTests } from './tests/phase7_storage.js';
 import { runNotificationAndPreviewTests } from './tests/notifications.js';
+import { runEditAndWiringTests } from './tests/edit_wiring.js';
 
 console.log("=================================================");
 console.log("   🎓 VIDYASPHERE MASTER VERIFICATION SUITE      ");
@@ -24,6 +25,7 @@ db.exec(fs.readFileSync('./seed.sql', 'utf8'));
 function createD1Mock(sqliteDb) {
   function createStatement(query, boundParams = []) {
     return {
+      _sql: query,
       bind(...args) { return createStatement(query, args); },
       async first() { return sqliteDb.prepare(query).get(...boundParams) || null; },
       async all() { return { results: sqliteDb.prepare(query).all(...boundParams) || [] }; },
@@ -35,7 +37,15 @@ function createD1Mock(sqliteDb) {
   }
   return {
     prepare(sql) { return createStatement(sql); },
-    async batch(stmts) { return Promise.all(stmts.map(s => s.run())); }
+    async batch(stmts) {
+      return Promise.all(stmts.map(async s => {
+        if (/^\s*(SELECT|WITH|PRAGMA)\b/i.test(s._sql || '')) {
+          const r = await s.all();
+          return { success: true, results: r.results || [] };
+        }
+        return s.run();
+      }));
+    }
   };
 }
 
@@ -687,8 +697,17 @@ async function runTests() {
     studentToken: priyaTokenP6,
   });
 
+  await runEditAndWiringTests({
+    worker,
+    mockEnv,
+    db,
+    adminToken,
+    secAdminToken: secAdminTokenP6,
+    studentToken: priyaTokenP6,
+  });
+
   console.log("\n=================================================");
-  console.log(" 🎉 ALL 96 VERIFICATION MODULES PASSED (100%)    ");
+  console.log(" 🎉 ALL 108 VERIFICATION MODULES (114 CHECKS) PASSED (100%) ");
   console.log("=================================================");
 }
 

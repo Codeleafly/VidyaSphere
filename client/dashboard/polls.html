@@ -44,10 +44,11 @@
     <div class="m3-modal-panel bg-white rounded-[24px] sm:rounded-[28px] w-full max-w-md p-4 sm:p-5 space-y-3 shadow-2xl overflow-y-auto max-h-[88dvh] modal-enter">
       <div class="m3-sheet-handle sm:hidden"></div>
       <div class="flex items-center justify-between pb-2 border-b border-[var(--md-outline)]">
-        <h3 class="text-base font-extrabold">Create a School Poll</h3>
+        <h3 id="poll-modal-title" class="text-base font-extrabold">Create a School Poll</h3>
         <button id="close-poll-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
       <form id="poll-form" class="space-y-3">
+        <input type="hidden" id="poll-edit-id" value="">
         <div>
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Poll Question</label>
           <input type="text" id="poll-question" required class="m3-input w-full px-3.5 py-2.5 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="e.g. Topic for the next science exhibition?">
@@ -57,6 +58,7 @@
             <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Options (Min 2)</label>
             <button type="button" id="add-poll-option-btn" class="text-[11px] font-bold text-[var(--md-primary)] hover:underline py-1">+ Add Option</button>
           </div>
+          <p id="poll-options-lock-hint" class="hidden text-[10px] text-amber-700 font-semibold">Votes already cast — options are locked, but you can edit the question or closing time.</p>
           <input type="text" class="poll-option-input m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="Option 1" required>
           <input type="text" class="poll-option-input m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="Option 2" required>
           <input type="text" class="poll-option-input m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm" placeholder="Option 3 (Optional)">
@@ -65,7 +67,7 @@
           <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Closing Date &amp; Time <span class="font-normal lowercase">(optional)</span></label>
           <input type="datetime-local" id="poll-expires" class="m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs bg-white">
         </div>
-        <button type="submit" class="m3-btn-primary w-full py-3 text-xs sm:text-sm">Launch Poll</button>
+        <button type="submit" id="poll-submit-btn" class="m3-btn-primary w-full py-3 text-xs sm:text-sm">Launch Poll</button>
       </form>
     </div>
   </div>
@@ -79,9 +81,52 @@
 
     const pollsContainer = document.getElementById('polls-container');
     const createPollModal = document.getElementById('create-poll-modal');
-    const closePoll = () => { createPollModal.classList.add('hidden'); createPollModal.classList.remove('flex'); };
+    let pollsCache = [];
+    let editingPollHasVotes = false;
+
+    function resetPollOptionInputs(values = ['', '', ''], locked = false) {
+      const list = document.getElementById('poll-options-list');
+      list.querySelectorAll('.poll-option-input').forEach(el => el.remove());
+      const items = values.length >= 2 ? values : ['', '', ''];
+      items.forEach((val, idx) => {
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'poll-option-input m3-input w-full px-3.5 py-2 rounded-2xl border border-[var(--md-outline)] text-xs sm:text-sm';
+        input.placeholder = idx < 2 ? `Option ${idx + 1}` : `Option ${idx + 1} (Optional)`;
+        input.required = idx < 2;
+        input.value = val || '';
+        input.disabled = locked;
+        list.appendChild(input);
+      });
+      document.getElementById('add-poll-option-btn')?.classList.toggle('hidden', locked);
+      document.getElementById('poll-options-lock-hint')?.classList.toggle('hidden', !locked);
+    }
+
+    function toLocalDatetimeValue(isoStr) {
+      if (!isoStr) return '';
+      const d = new Date(isoStr);
+      if (isNaN(d.getTime())) return '';
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    const closePoll = () => {
+      createPollModal.classList.add('hidden');
+      createPollModal.classList.remove('flex');
+      editingPollHasVotes = false;
+      document.getElementById('poll-edit-id').value = '';
+      document.getElementById('poll-modal-title').textContent = 'Create a School Poll';
+      document.getElementById('poll-submit-btn').textContent = 'Launch Poll';
+      resetPollOptionInputs(['', '', ''], false);
+    };
 
     document.getElementById('open-create-poll-btn').addEventListener('click', () => {
+      document.getElementById('poll-form').reset();
+      editingPollHasVotes = false;
+      document.getElementById('poll-edit-id').value = '';
+      document.getElementById('poll-modal-title').textContent = 'Create a School Poll';
+      document.getElementById('poll-submit-btn').textContent = 'Launch Poll';
+      resetPollOptionInputs(['', '', ''], false);
       createPollModal.classList.remove('hidden');
       createPollModal.classList.add('flex');
     });
@@ -106,6 +151,7 @@
       try {
         const res = await apiRequest('/polls');
         const polls = res.polls || [];
+        pollsCache = polls;
 
         if (polls.length === 0) {
           pollsContainer.innerHTML = `
@@ -138,6 +184,7 @@
                 <div class="flex items-center gap-1.5 shrink-0">
                   ${poll.isExpired ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-600">Closed</span>' : ''}
                   ${hasVoted ? '<span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">Voted</span>' : ''}
+                  ${canManage ? `<button class="edit-poll-btn w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-[var(--md-primary)] hover:bg-slate-100 transition" data-id="${escapeHtml(poll.id)}" title="Edit Poll"><i data-lucide="edit-3" class="w-3.5 h-3.5"></i></button>` : ''}
                   ${canManage && !poll.isExpired ? `<button class="close-poll-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[10px]" data-id="${escapeHtml(poll.id)}">Close</button>` : ''}
                   ${canManage ? `<button class="del-poll-btn w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" data-id="${escapeHtml(poll.id)}" title="Delete Poll"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
                 </div>
@@ -194,6 +241,22 @@
           });
         });
 
+        pollsContainer.querySelectorAll('.edit-poll-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const poll = pollsCache.find(p => p.id === btn.dataset.id);
+            if (!poll) return;
+            editingPollHasVotes = (poll.totalVotes || 0) > 0;
+            document.getElementById('poll-edit-id').value = poll.id;
+            document.getElementById('poll-question').value = poll.question || '';
+            document.getElementById('poll-expires').value = toLocalDatetimeValue(poll.expiresAt);
+            resetPollOptionInputs((poll.options || []).map(o => o.label), editingPollHasVotes);
+            document.getElementById('poll-modal-title').textContent = 'Edit School Poll';
+            document.getElementById('poll-submit-btn').textContent = 'Save Poll Changes';
+            createPollModal.classList.remove('hidden');
+            createPollModal.classList.add('flex');
+          });
+        });
+
         pollsContainer.querySelectorAll('.close-poll-btn').forEach(btn => {
           btn.addEventListener('click', async () => {
             if (!confirm('Close voting for this poll early?')) return;
@@ -226,20 +289,31 @@
 
     document.getElementById('poll-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const editId = document.getElementById('poll-edit-id')?.value.trim() || '';
       const question = document.getElementById('poll-question').value.trim();
       const options = Array.from(document.querySelectorAll('.poll-option-input')).map(i => i.value.trim()).filter(Boolean);
       const expiresAtVal = document.getElementById('poll-expires').value;
-      if (options.length < 2) {
+      if (!editingPollHasVotes && options.length < 2) {
         showToast('Please provide at least 2 options', 'error');
         return;
       }
       const expiresIso = expiresAtVal ? new Date(expiresAtVal).toISOString() : null;
       try {
-        await apiRequest('/polls', {
-          method: 'POST',
-          body: { question, options, expiresAt: expiresIso }
-        });
-        showToast('Poll created successfully!', 'success');
+        if (editId) {
+          const payload = { question, expiresAt: expiresIso };
+          if (!editingPollHasVotes) payload.options = options;
+          await apiRequest(`/polls/${encodeURIComponent(editId)}`, {
+            method: 'PUT',
+            body: payload
+          });
+          showToast('Poll updated successfully!', 'success');
+        } else {
+          await apiRequest('/polls', {
+            method: 'POST',
+            body: { question, options, expiresAt: expiresIso }
+          });
+          showToast('Poll created successfully!', 'success');
+        }
         closePoll();
         e.target.reset();
         loadPolls();

@@ -2,7 +2,7 @@
  * Phase 6: Chapter-Wise Lessons (Zero-Storage YouTube Unlisted + Drive PDF + Summary)
  */
 
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, successResponse, safeDecodeParam } from '../utils/response.js';
 import { validateHttpUrl } from '../utils/compression.js';
 import { generateId } from '../auth/crypto.js';
 import { authenticate } from '../auth/middleware.js';
@@ -113,12 +113,12 @@ export async function handleLessonsRoutes(request, env, path, method, ctx = null
     }
   }
 
-  // PUT /api/lessons/:id - Author teacher or admin edits lesson
-  if (path.startsWith('/api/lessons/') && method === 'PUT') {
+  // PUT / PATCH /api/lessons/:id - Author teacher or admin edits lesson
+  if (path.startsWith('/api/lessons/') && (method === 'PUT' || method === 'PATCH')) {
     const auth = await authenticate(request, env, ['teacher', 'admin']);
     if (auth.error) return auth.error;
 
-    const id = path.replace('/api/lessons/', '').trim();
+    const id = safeDecodeParam(path.replace('/api/lessons/', '').replace(/\/+$/, '').trim());
     if (!id || id.includes('/')) return errorResponse('Invalid lesson ID', 400);
     const existing = await env.DB.prepare(`SELECT * FROM lessons WHERE id = ?`).bind(id).first();
     if (!existing) return errorResponse('Lesson not found', 404);
@@ -139,6 +139,13 @@ export async function handleLessonsRoutes(request, env, path, method, ctx = null
         resourceUrl = existing.resource_url || ''
       } = body;
 
+      const cleanTitle = String(title || '').trim();
+      const cleanClass = String(className || '').trim();
+      const cleanSubject = String(subject || '').trim();
+      if (!cleanTitle || !cleanClass || !cleanSubject) {
+        return errorResponse('Lesson title, className, and subject are required', 400);
+      }
+
       const videoCheck = validateHttpUrl(videoUrl);
       if (videoCheck && videoCheck.error) return errorResponse(`Invalid Video URL: ${videoCheck.error}`, 400);
       const resCheck = validateHttpUrl(resourceUrl);
@@ -149,9 +156,9 @@ export async function handleLessonsRoutes(request, env, path, method, ctx = null
          SET title = ?, class_name = ?, subject = ?, chapter = ?, summary = ?, video_url = ?, resource_url = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`
       ).bind(
-        String(title).trim(),
-        String(className).trim(),
-        String(subject).trim(),
+        cleanTitle,
+        cleanClass,
+        cleanSubject,
         String(chapter || '').trim(),
         String(summary || '').trim(),
         videoCheck ? videoCheck.url : null,

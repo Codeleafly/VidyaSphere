@@ -7,6 +7,18 @@ import { escapeHtml, formatDate, initIcons, showToast } from '/js/ui.js';
 
 let teacherUser = null;
 let onRefreshOverview = () => {};
+let teacherNoticesCache = [];
+
+function resetTeacherNoticeForm() {
+  document.getElementById('teacher-notice-form')?.reset();
+  const idEl = document.getElementById('t-ann-id');
+  if (idEl) idEl.value = '';
+  const heading = document.getElementById('t-ann-form-heading');
+  if (heading) heading.textContent = 'Post Class Notice';
+  const submitBtn = document.getElementById('t-ann-submit-btn');
+  if (submitBtn) submitBtn.textContent = 'Publish Notice';
+  document.getElementById('t-ann-cancel-btn')?.classList.add('hidden');
+}
 
 export async function loadTeacherNotices(user) {
   teacherUser = user;
@@ -18,6 +30,7 @@ export async function loadTeacherNotices(user) {
     const notices = isAdmin
       ? (res.announcements || [])
       : (res.announcements || []).filter(a => allowed.has(a.target_class));
+    teacherNoticesCache = notices;
 
     if (notices.length === 0) {
       listEl.innerHTML = `<div class="m3-card p-6 text-center text-xs text-slate-400">No active notices in your scope.</div>`;
@@ -36,10 +49,38 @@ export async function loadTeacherNotices(user) {
           <p class="text-xs text-[var(--md-on-surface-variant)]">${escapeHtml(a.content)}</p>
         </div>
         ${isAdmin || a.author_role !== 'admin' || a.author_id === user.id ? `
-          <button class="del-t-ann-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[11px] font-bold shrink-0" data-id="${escapeHtml(a.id)}">Delete</button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button class="edit-t-ann-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] font-bold" data-id="${escapeHtml(a.id)}">Edit</button>
+            <button class="del-t-ann-btn min-h-[28px] px-2.5 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold" data-id="${escapeHtml(a.id)}">Delete</button>
+          </div>
         ` : ''}
       </div>
     `).join('');
+
+    listEl.querySelectorAll('.edit-t-ann-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ann = teacherNoticesCache.find(n => n.id === btn.dataset.id);
+        if (!ann) return;
+        document.getElementById('t-ann-id').value = ann.id;
+        document.getElementById('t-ann-title').value = ann.title || '';
+        document.getElementById('t-ann-content').value = ann.content || '';
+        document.getElementById('t-ann-priority').value = ann.priority || 'general';
+        const clsSel = document.getElementById('t-ann-class');
+        if (clsSel && ann.target_class && !Array.from(clsSel.options).some(o => o.value === ann.target_class)) {
+          const opt = document.createElement('option');
+          opt.value = ann.target_class;
+          opt.textContent = ann.target_class;
+          clsSel.appendChild(opt);
+        }
+        if (clsSel) clsSel.value = ann.target_class || '';
+        const heading = document.getElementById('t-ann-form-heading');
+        if (heading) heading.textContent = 'Edit Class Notice';
+        const submitBtn = document.getElementById('t-ann-submit-btn');
+        if (submitBtn) submitBtn.textContent = 'Update Notice';
+        document.getElementById('t-ann-cancel-btn')?.classList.remove('hidden');
+        document.getElementById('teacher-notice-form')?.scrollIntoView({ behavior: 'smooth' });
+      });
+    });
 
     listEl.querySelectorAll('.del-t-ann-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -104,7 +145,15 @@ export async function loadTeacherUnitTests(user) {
         document.getElementById('t-exam-start').value = btn.dataset.start;
         document.getElementById('t-exam-syllabus').value = btn.dataset.syllabus;
         const clsSel = document.getElementById('t-exam-class-select');
-        if (clsSel && btn.dataset.class) clsSel.value = btn.dataset.class;
+        if (clsSel && btn.dataset.class) {
+          if (!Array.from(clsSel.options).some(o => o.value === btn.dataset.class)) {
+            const opt = document.createElement('option');
+            opt.value = btn.dataset.class;
+            opt.textContent = btn.dataset.class;
+            clsSel.appendChild(opt);
+          }
+          clsSel.value = btn.dataset.class;
+        }
         document.getElementById('t-exam-cancel-btn').classList.remove('hidden');
       });
     });
@@ -211,20 +260,32 @@ export function initClassRoomModule(user, refreshFn) {
   teacherUser = user;
   onRefreshOverview = refreshFn || (() => {});
 
+  document.getElementById('t-ann-cancel-btn')?.addEventListener('click', resetTeacherNoticeForm);
+
   document.getElementById('teacher-notice-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const editId = document.getElementById('t-ann-id')?.value.trim() || '';
+    const payload = {
+      title: document.getElementById('t-ann-title').value.trim(),
+      targetClass: document.getElementById('t-ann-class').value,
+      priority: document.getElementById('t-ann-priority').value,
+      content: document.getElementById('t-ann-content').value.trim(),
+    };
     try {
-      await apiRequest('/admin/announcements', {
-        method: 'POST',
-        body: {
-          title: document.getElementById('t-ann-title').value.trim(),
-          targetClass: document.getElementById('t-ann-class').value,
-          priority: document.getElementById('t-ann-priority').value,
-          content: document.getElementById('t-ann-content').value.trim(),
-        }
-      });
-      showToast('Scoped notice published (30-day expiry)!', 'success');
-      e.target.reset();
+      if (editId) {
+        await apiRequest(`/admin/announcements/${encodeURIComponent(editId)}`, {
+          method: 'PUT',
+          body: payload,
+        });
+        showToast('Notice updated!', 'success');
+      } else {
+        await apiRequest('/admin/announcements', {
+          method: 'POST',
+          body: payload,
+        });
+        showToast('Scoped notice published (30-day expiry)!', 'success');
+      }
+      resetTeacherNoticeForm();
       loadTeacherNotices(teacherUser);
     } catch (err) {
       showToast(err.message, 'error');
