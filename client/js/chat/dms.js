@@ -8,7 +8,6 @@ import { escapeHtml, initIcons, showToast, bindModalBackdropAndEsc, formatMember
 import { chatState, getDom, closeChannelsDrawer, loadAllStudents } from '/js/chat/state.js';
 import { loadMessages, clearReplyTarget } from '/js/chat/realtime.js';
 
-const INTRO_LIMIT_DEFAULT = 5;
 let dmsListFetchSeq = 0;
 
 function normalizeStatus(st) {
@@ -24,7 +23,6 @@ function buildDmViewModel(raw) {
     const p = raw.partner;
     const isRoot = isRootUser(p);
     const status = normalizeStatus(raw.status);
-    const introLimit = Number(raw.introLimit || INTRO_LIMIT_DEFAULT);
     const unverifiedCount = Number(raw.unverifiedCount || 0);
     return {
       dmId: raw.id || raw.dmId || '',
@@ -43,14 +41,9 @@ function buildDmViewModel(raw) {
       blockedByMe: Boolean(raw.blockedByMe),
       blockedBy: raw.blockedBy || null,
       unverifiedCount,
-      introLimit,
-      introRemaining: status === 'unverified'
-        ? Math.max(0, introLimit - unverifiedCount)
-        : (status === 'saved' ? introLimit : 0),
     };
   }
   const status = normalizeStatus(raw.status);
-  const introLimit = Number(raw.introLimit || INTRO_LIMIT_DEFAULT);
   const unverifiedCount = Number(raw.unverifiedCount || 0);
   return {
     dmId: raw.dmId || raw.id || '',
@@ -69,10 +62,6 @@ function buildDmViewModel(raw) {
     blockedByMe: raw.blockedByMe === 'true' || raw.blockedByMe === true,
     blockedBy: raw.blockedBy || null,
     unverifiedCount,
-    introLimit,
-    introRemaining: status === 'unverified'
-      ? Math.max(0, introLimit - unverifiedCount)
-      : (status === 'saved' ? introLimit : 0),
   };
 }
 
@@ -143,8 +132,6 @@ async function performDmAction(dmId, action) {
       blockedByMe: Boolean(res.blockedByMe),
       requestedByMe: typeof res.requestedByMe === 'boolean' ? res.requestedByMe : chatState.activeDmData.requestedByMe,
       unverifiedCount: Number(res.unverifiedCount ?? 0),
-      introLimit: Number(res.introLimit || INTRO_LIMIT_DEFAULT),
-      introRemaining: Number(res.introRemaining ?? INTRO_LIMIT_DEFAULT),
     };
     chatState.activeDmData = updated;
     chatState.dmsMap.set(updated.dmId, updated);
@@ -187,7 +174,7 @@ export function applyDmUiState(dmInput) {
     };
     const pillLabels = {
       saved: 'Saved',
-      unverified: dm.requestedByMe ? `Intro ${dm.unverifiedCount}/${dm.introLimit}` : 'Unverified',
+      unverified: 'Direct',
       blocked: 'Blocked',
       invite_pending: 'Invite',
     };
@@ -306,35 +293,22 @@ export function applyDmUiState(dmInput) {
       });
       setComposerEnabled(true, `Reply to ${dm.partnerName} (auto-saves chat)...`);
     } else {
-      // Initiator sees remaining intro count (up to 5)
-      const rem = Math.max(0, dm.introRemaining);
-      if (rem > 0) {
-        renderBanner({
-          bannerCls: 'bg-sky-50 border-sky-200/80',
-          bodyCls: 'text-sky-950',
-          iconName: 'message-circle',
-          iconCls: 'text-sky-700',
-          html: `Direct chat with <strong>${safeName}</strong> <span class="opacity-80">(${safeDetail})</span> — <strong>${rem}/${dm.introLimit}</strong> intro messages left until they save or reply.`,
-          buttons: [
-            {
-              action: 'block',
-              label: 'Block',
-              cls: 'min-h-[28px] px-2.5 py-1 bg-white border border-slate-200 hover:bg-rose-50 text-slate-700 hover:text-rose-700 rounded-full font-bold text-[11px] transition',
-            },
-          ],
-        });
-        setComposerEnabled(true, `Message ${dm.partnerName} (${rem}/${dm.introLimit} intro left)...`);
-      } else {
-        renderBanner({
-          bannerCls: 'bg-amber-50 border-amber-200/80',
-          bodyCls: 'text-amber-950',
-          iconName: 'clock',
-          iconCls: 'text-amber-700',
-          html: `Intro limit reached (${dm.introLimit}/${dm.introLimit}). Waiting for <strong>${safeName}</strong> to save this chat or reply.`,
-          buttons: [],
-        });
-        setComposerEnabled(false, `Waiting for ${dm.partnerName} to save or reply...`);
-      }
+      // Initiator can message freely until recipient saves, replies, or blocks
+      renderBanner({
+        bannerCls: 'bg-sky-50 border-sky-200/80',
+        bodyCls: 'text-sky-950',
+        iconName: 'message-circle',
+        iconCls: 'text-sky-700',
+        html: `Direct chat with <strong>${safeName}</strong> <span class="opacity-80">(${safeDetail})</span> — messaging is open until they save or block.`,
+        buttons: [
+          {
+            action: 'block',
+            label: 'Block',
+            cls: 'min-h-[28px] px-2.5 py-1 bg-white border border-slate-200 hover:bg-rose-50 text-slate-700 hover:text-rose-700 rounded-full font-bold text-[11px] transition',
+          },
+        ],
+      });
+      setComposerEnabled(true, `Message ${dm.partnerName}...`);
     }
   } else if (dm.status === 'blocked') {
     if (dm.blockedByMe) {
@@ -404,7 +378,7 @@ export function applyDmUiState(dmInput) {
       setComposerEnabled(false, `Waiting for ${dm.partnerName} to accept invitation...`);
     }
   } else {
-    // Fallback for any non-blocked status -> render Save-or-Block / active intro controls
+    // Fallback for any non-blocked status -> render Save-or-Block / active direct controls
     if (!dm.requestedByMe) {
       renderBanner({
         bannerCls: 'bg-amber-50 border-amber-200/80',
@@ -427,13 +401,12 @@ export function applyDmUiState(dmInput) {
       });
       setComposerEnabled(true, `Reply to ${dm.partnerName} (auto-saves chat)...`);
     } else {
-      const rem = Math.max(0, dm.introRemaining || dm.introLimit || INTRO_LIMIT_DEFAULT);
       renderBanner({
         bannerCls: 'bg-sky-50 border-sky-200/80',
         bodyCls: 'text-sky-950',
         iconName: 'message-circle',
         iconCls: 'text-sky-700',
-        html: `Direct chat with <strong>${safeName}</strong> <span class="opacity-80">(${safeDetail})</span> — <strong>${rem}/${dm.introLimit}</strong> intro messages left until they save or reply.`,
+        html: `Direct chat with <strong>${safeName}</strong> <span class="opacity-80">(${safeDetail})</span> — messaging is open until they save or block.`,
         buttons: [
           {
             action: 'block',
@@ -442,7 +415,7 @@ export function applyDmUiState(dmInput) {
           },
         ],
       });
-      setComposerEnabled(true, `Message ${dm.partnerName} (${rem}/${dm.introLimit} intro left)...`);
+      setComposerEnabled(true, `Message ${dm.partnerName}...`);
     }
   }
 
@@ -516,8 +489,8 @@ export async function loadDmsList(openDmId = null) {
           statusPill = '<span class="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold animate-pulse">Save/Block</span>';
           fallbackSub = 'New direct message';
         } else {
-          statusPill = `<span class="text-[9px] px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold">Intro ${dm.unverifiedCount || 0}/${dm.introLimit || INTRO_LIMIT_DEFAULT}</span>`;
-          fallbackSub = 'Intro active';
+          statusPill = '<span class="text-[9px] px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-bold">Direct</span>';
+          fallbackSub = 'Direct chat open';
         }
       } else if (st === 'blocked') {
         statusPill = '<span class="text-[9px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">Blocked</span>';
@@ -632,9 +605,6 @@ export function handleRealtimeDmEvent(event) {
         blockedByMe: Boolean(nextBlockedBy && myId && nextBlockedBy === myId),
         requestedByMe: nextRequestedByMe,
         unverifiedCount: nextUnverifiedCount,
-        introRemaining: nextStatus === 'unverified'
-          ? Math.max(0, (cachedEntry.introLimit || INTRO_LIMIT_DEFAULT) - nextUnverifiedCount)
-          : (nextStatus === 'saved' ? (cachedEntry.introLimit || INTRO_LIMIT_DEFAULT) : 0),
       });
     }
   }
@@ -661,9 +631,6 @@ export function handleRealtimeDmEvent(event) {
     blockedByMe: Boolean(nextBlockedBy && myId && nextBlockedBy === myId),
     requestedByMe: nextRequestedByMe,
     unverifiedCount: nextUnverifiedCount,
-    introRemaining: nextStatus === 'unverified'
-      ? Math.max(0, (chatState.activeDmData.introLimit || INTRO_LIMIT_DEFAULT) - nextUnverifiedCount)
-      : (nextStatus === 'saved' ? (chatState.activeDmData.introLimit || INTRO_LIMIT_DEFAULT) : 0),
   };
   chatState.activeDmData = updated;
   chatState.dmsMap.set(updated.dmId, updated);

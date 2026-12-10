@@ -17,7 +17,7 @@ import {
 import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
 import { canTeacherModerateChannel, isRootAdminAccount } from '../../utils/teacherScope.js';
-import { INTRO_MESSAGE_LIMIT, normalizeDmStatus, parseDmId, resolveEffectiveBlocker } from './dms.js';
+import { normalizeDmStatus, parseDmId, resolveEffectiveBlocker } from './dms.js';
 import { broadcastChatMessage, broadcastChatEvent } from './ws.js';
 import { emitNotification } from '../../utils/webPush.js';
 
@@ -140,15 +140,7 @@ async function verifyChannelWriteAccess(env, rawChannel, authUser) {
     } else if (status === 'unverified') {
       if (dm.requested_by === authUser.id) {
         const currentCount = Number(dm.unverified_count || 0);
-        if (currentCount >= INTRO_MESSAGE_LIMIT) {
-          return {
-            error: errorResponse(
-              `Waiting for ${partnerName} to save this chat or reply before sending more messages.`,
-              403
-            ),
-          };
-        }
-        dmMode = 'unverified_intro';
+        dmMode = 'unverified_initiator';
         dmNextCount = currentCount + 1;
       } else {
         dmMode = 'auto_save';
@@ -539,13 +531,13 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
       let autoSavedTransition = false;
 
       if (dmContext) {
-        if (dmContext.dmMode === 'unverified_intro') {
+        if (dmContext.dmMode === 'unverified_initiator') {
           const reserveRow = await env.DB.prepare(`
             UPDATE direct_chats
             SET status = 'unverified', blocked_by = NULL, unverified_count = unverified_count + 1, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status IN ('unverified', 'pending') AND requested_by = ? AND unverified_count < ?
+            WHERE id = ? AND status IN ('unverified', 'pending') AND requested_by = ?
             RETURNING unverified_count
-          `).bind(dmContext.dm.id, auth.user.id, INTRO_MESSAGE_LIMIT).first();
+          `).bind(dmContext.dm.id, auth.user.id).first();
 
           if (!reserveRow) {
             const freshDm = await env.DB.prepare(
@@ -558,10 +550,8 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
               dmStatusAfter = 'saved';
               dmUnverifiedCountAfter = 0;
             } else if (freshStatus === 'unverified') {
-              return errorResponse(
-                `Waiting for ${dmContext.partnerName} to save this chat or reply before sending more messages.`,
-                403
-              );
+              dmStatusAfter = 'unverified';
+              dmUnverifiedCountAfter = Number(freshDm.unverified_count || dmContext.dmNextCount);
             } else {
               return errorResponse(
                 'This chat is blocked. Send an invitation and wait for acceptance to resume messaging.',
@@ -721,10 +711,6 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
           dmId: dmContext.dm.id,
           dmStatus: dmStatusAfter,
           unverifiedCount: dmUnverifiedCountAfter,
-          introLimit: INTRO_MESSAGE_LIMIT,
-          introRemaining: dmStatusAfter === 'unverified'
-            ? Math.max(0, INTRO_MESSAGE_LIMIT - dmUnverifiedCountAfter)
-            : INTRO_MESSAGE_LIMIT,
           partnerName: dmContext.partnerName,
         } : {}),
         created_at: nowIso,
