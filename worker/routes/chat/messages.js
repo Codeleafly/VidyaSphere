@@ -83,13 +83,10 @@ async function verifyChannelReadAccess(env, channel, user, { mode = 'read_histor
       return { error: errorResponse('Direct chat status is invalid.', 403) };
     }
     const normalized = normalizeDmStatus(dm.status);
-    if (mode === 'mutate' && (normalized === 'blocked' || normalized === 'invite_pending' || normalized === 'pending')) {
+    if (mode === 'mutate' && (normalized === 'blocked' || normalized === 'invite_pending')) {
       return { error: errorResponse('This direct chat is locked. Actions are disabled until accepted or unblocked.', 403) };
     }
     if (mode === 'attachment') {
-      if (normalized === 'pending') {
-        return { error: errorResponse('Direct chat is pending approval.', 403) };
-      }
       if ((normalized === 'blocked' || normalized === 'invite_pending') && resolveEffectiveBlocker(dm) !== user.id) {
         return { error: errorResponse('Access denied: this direct chat is blocked.', 403) };
       }
@@ -545,8 +542,8 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
         if (dmContext.dmMode === 'unverified_intro') {
           const reserveRow = await env.DB.prepare(`
             UPDATE direct_chats
-            SET unverified_count = unverified_count + 1, updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status = 'unverified' AND requested_by = ? AND unverified_count < ?
+            SET status = 'unverified', blocked_by = NULL, unverified_count = unverified_count + 1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND status IN ('unverified', 'pending') AND requested_by = ? AND unverified_count < ?
             RETURNING unverified_count
           `).bind(dmContext.dm.id, auth.user.id, INTRO_MESSAGE_LIMIT).first();
 
@@ -581,7 +578,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
             UPDATE direct_chats
             SET status = 'saved', blocked_by = NULL, unverified_count = 0,
                 saved_at = COALESCE(saved_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status IN ('unverified', 'saved', 'accepted')
+            WHERE id = ? AND status IN ('unverified', 'pending', 'saved', 'accepted')
           `).bind(dmContext.dm.id).run();
           const savedChanges = saveRes?.meta?.changes ?? saveRes?.changes ?? 0;
           if (savedChanges === 0) {
@@ -603,7 +600,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
         if (!reservedIntroSlot || !dmContext?.dm?.id) return;
         reservedIntroSlot = false;
         await env.DB.prepare(
-          `UPDATE direct_chats SET unverified_count = MAX(0, unverified_count - 1) WHERE id = ? AND status = 'unverified'`
+          `UPDATE direct_chats SET unverified_count = MAX(0, unverified_count - 1) WHERE id = ? AND status IN ('unverified', 'pending')`
         ).bind(dmContext.dm.id).run().catch(() => {});
       };
 

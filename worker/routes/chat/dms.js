@@ -21,6 +21,7 @@ export function parseDmId(channel) {
 }
 
 export function normalizeDmStatus(status) {
+  if (status === 'pending') return 'unverified';
   if (status === 'accepted') return 'saved';
   if (status === 'rejected') return 'blocked';
   return status || 'unverified';
@@ -177,6 +178,27 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
       ).bind(u1, u2).first();
 
       if (existing) {
+        if (existing.status === 'pending') {
+          await env.DB.prepare(
+            `UPDATE direct_chats
+             SET status = 'unverified', blocked_by = NULL, unverified_count = 0, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ? AND status = 'pending'`
+          ).bind(existing.id).run();
+          existing.status = 'unverified';
+          existing.blocked_by = null;
+          existing.unverified_count = 0;
+
+          broadcastChatEvent({
+            type: 'dm_updated',
+            dmId: existing.id,
+            channel: parseDmId(existing.id),
+            status: 'unverified',
+            requestedBy: existing.requested_by,
+            blockedBy: null,
+            unverifiedCount: 0,
+            actorId: auth.user.id,
+          }, new Set([auth.user.id, target.id]));
+        }
         const payload = buildDmStatePayload(existing, auth.user.id, partnerObj);
         const msgMap = {
           saved: 'Direct chat is saved and active.',
@@ -185,7 +207,6 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
             ? `You blocked ${target.full_name}. Unblock to resume messaging.`
             : `${target.full_name} blocked this chat. Send an invitation to reconnect.`,
           invite_pending: 'Chat invitation is awaiting approval.',
-          pending: 'Chat request is awaiting approval.',
         };
         return successResponse(payload, msgMap[payload.status] || 'Direct chat opened');
       }
@@ -272,7 +293,7 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
         }, 'Chat is already saved.');
       }
 
-      if (status === 'unverified' || status === 'pending') {
+      if (status === 'unverified') {
         if (dm.requested_by === auth.user.id) {
           return errorResponse('Forbidden: Only the recipient can save or accept an incoming chat.', 403);
         }

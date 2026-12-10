@@ -222,6 +222,16 @@ export default {
         return new Response(res.body, { status: 200, headers });
       }
 
+      // Ensure JS/CSS modules always revalidate so mobile browsers load updated code immediately
+      const isJsOrCss = (targetPath.startsWith('/js/') && targetPath.endsWith('.js')) ||
+        (targetPath.startsWith('/css/') && targetPath.endsWith('.css'));
+      if ((res.status === 200 || res.status === 304) && isJsOrCss) {
+        const headers = new Headers(res.headers);
+        headers.set('Cache-Control', 'no-cache, must-revalidate');
+        headers.set('X-Content-Type-Options', 'nosniff');
+        return new Response(res.status === 304 ? null : res.body, { status: res.status, headers });
+      }
+
       // If 404 and path has no extension, try resolving to .html or /index.html
       if (res.status === 404 && !targetPath.includes('.')) {
         assetUrl.pathname = `${targetPath}.html`;

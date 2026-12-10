@@ -235,7 +235,7 @@ export function renderMessageHtml(msg) {
   ]);
   const canTeacherModHere = isViewerTeacher && chatState.currentChatType === 'channel' && teacherAllowedChannels.has(chatState.currentChannel);
   const isPublicOrGroup = chatState.currentChatType !== 'dm';
-  const isDmLocked = chatState.currentChatType === 'dm' && ['blocked', 'invite_pending', 'pending'].includes(chatState.activeDmData?.status);
+  const isDmLocked = chatState.currentChatType === 'dm' && ['blocked', 'invite_pending'].includes(chatState.activeDmData?.status);
   const canEdit = isMe && !isDmLocked && !String(msg.id).startsWith('temp_');
   const canDelete = !String(msg.id).startsWith('temp_') && (isMe || (isPublicOrGroup && ((isViewerAdmin && (isViewerRoot || !isRoot)) || (canTeacherModHere && !isAdmin))));
   const canPin = !isDmLocked && !String(msg.id).startsWith('temp_') && (isViewerAdmin || canTeacherModHere || (chatState.currentChatType === 'group' && chatState.currentGroupRole === 'admin'));
