@@ -317,22 +317,17 @@ async function runTests() {
   const dmId = dDmReq.id;
   console.log("✓ [Phase 4 - Direct Chat Opened Instantly (Unverified)]: ", dDmReq.success && dDmReq.status === 'unverified' ? 'PASS' : 'FAIL');
 
-  // 23. Phase 4 & 9: Intro Messaging Works Immediately (5 intro limit -> 6th blocked 403 until Save/Reply)
-  let introOk = true;
-  for (let i = 1; i <= 5; i++) {
-    const rIntro = await worker.fetch(new Request('http://localhost/api/chat/messages', {
+  // 23. Phase 4 & 9: Unlimited Direct Messaging Works Immediately in 'unverified' State (6+ consecutive messages allowed)
+  let unverifiedOk = true;
+  for (let i = 1; i <= 7; i++) {
+    const rMsg = await worker.fetch(new Request('http://localhost/api/chat/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
-      body: JSON.stringify({ channel: `dm_${dmId}`, content: `Intro ping ${i}` })
+      body: JSON.stringify({ channel: `dm_${dmId}`, content: `Direct ping ${i}` })
     }), mockEnv);
-    if (rIntro.status !== 201) introOk = false;
+    if (rMsg.status !== 201) unverifiedOk = false;
   }
-  const rDmBlocked = await worker.fetch(new Request('http://localhost/api/chat/messages', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
-    body: JSON.stringify({ channel: `dm_${dmId}`, content: 'Hi admin, 6th message before save!' })
-  }), mockEnv);
-  console.log("✓ [Privacy Security - Intro Limit (5 Allowed, 6th Blocked 403)]: ", (introOk && rDmBlocked.status === 403) ? 'PASS' : 'FAIL');
+  console.log("✓ [Phase 4 & 9 - Unlimited Direct Messaging in Unverified State (7/7 Allowed 201)]: ", unverifiedOk ? 'PASS' : 'FAIL');
 
   // 24. Phase 4 & 9: Recipient Saves Direct Chat -> 'saved'
   const rDmAccept = await worker.fetch(new Request(`http://localhost/api/chat/dms/${dmId}/accept`, {

@@ -107,35 +107,30 @@ export async function runWhatsappDmTests({ worker, mockEnv, db, adminToken }) {
   const dStartUid = await rStartUid.json();
 
   assertCheck(
-    'WA-DM 1 - Start via @handle, Roll #, & userId returns unverified + Original Name',
+    'WA-DM 1 - Start via @handle, Roll #, & userId returns unverified + Original Name (no intro cap)',
     rStartHandle.status === 201 &&
     dStartHandle.status === 'unverified' &&
     dStartHandle.partner?.fullName === 'Bob Deshmukh' &&
     dStartHandle.partner?.username === 'bob_wa_dm' &&
+    dStartHandle.introLimit === undefined &&
+    dStartHandle.introRemaining === undefined &&
     dStartRoll.id === dmAbId &&
     dStartUid.id === dmAbId
   );
 
-  // 2. Immediate messaging WITHOUT acceptance up to 5 intro messages; 6th returns 403
-  const introStatuses = [];
-  for (let i = 1; i <= 5; i++) {
+  // 2. Immediate unlimited messaging WITHOUT acceptance (7 consecutive messages in 'unverified' succeed 201)
+  const unverifiedResults = [];
+  for (let i = 1; i <= 7; i++) {
     const r = await api(worker, mockEnv, '/api/chat/messages', 'POST', alice.token, {
       channel: `dm_${dmAbId}`,
-      content: `Intro message #${i}`,
+      content: `Direct message #${i}`,
     });
-    introStatuses.push(r.status);
+    unverifiedResults.push({ status: r.status, data: await r.json() });
   }
-  const rSixth = await api(worker, mockEnv, '/api/chat/messages', 'POST', alice.token, {
-    channel: `dm_${dmAbId}`,
-    content: 'Intro message #6 should be gated',
-  });
-  const dSixth = await rSixth.json();
 
   assertCheck(
-    'WA-DM 2 - Immediate Intro Messaging (1..5 Allowed 201, 6th Blocked 403)',
-    introStatuses.every(s => s === 201) &&
-    rSixth.status === 403 &&
-    String(dSixth.error || '').includes('Bob Deshmukh')
+    'WA-DM 2 - Unlimited Unverified Messaging (1..7 Allowed 201, No Intro Cap)',
+    unverifiedResults.every(x => x.status === 201 && x.data.dmStatus === 'unverified' && x.data.introLimit === undefined && x.data.introRemaining === undefined)
   );
 
   // 3. History readable while unverified (for recipient to decide Save or Block)
@@ -143,7 +138,7 @@ export async function runWhatsappDmTests({ worker, mockEnv, db, adminToken }) {
   const dBobReadUnverified = await rBobReadUnverified.json();
   assertCheck(
     'WA-DM 3 - Recipient Can Read Unverified Context Before Save/Block',
-    rBobReadUnverified.status === 200 && (dBobReadUnverified.messages || []).length === 5
+    rBobReadUnverified.status === 200 && (dBobReadUnverified.messages || []).length === 7
   );
 
   // 4. Self-save / initiator save rejection (403); Recipient /save -> 'saved' & permanent messaging
@@ -152,7 +147,7 @@ export async function runWhatsappDmTests({ worker, mockEnv, db, adminToken }) {
   const dBobSave = await rBobSave.json();
   const rAfterSave = await api(worker, mockEnv, '/api/chat/messages', 'POST', alice.token, {
     channel: `dm_${dmAbId}`,
-    content: 'Permanent message #6 after Bob saved!',
+    content: 'Permanent message #8 after Bob saved!',
   });
 
   assertCheck(
@@ -427,7 +422,7 @@ export async function runWhatsappDmTests({ worker, mockEnv, db, adminToken }) {
     migUnv?.status === 'unverified'
   );
 
-  // 12. Concurrent Intro Sends Race Condition & Attachment Cap Enforcement
+  // 12. Concurrent Unverified Direct Sends & Attachment Handling (No Cap)
   const dave = await registerAndApprove({
     username: 'dave_wa_dm',
     password: 'waPassword123',
@@ -439,34 +434,33 @@ export async function runWhatsappDmTests({ worker, mockEnv, db, adminToken }) {
   });
   const rDc = await api(worker, mockEnv, '/api/chat/dms/start', 'POST', dave.token, { targetUserId: carol.id });
   const dmBcId = (await rDc.json()).id;
-  const attPayloadB64 = btoa('Intro attachment file bytes');
+  const attPayloadB64 = btoa('Direct attachment file bytes');
   const concurrentResults = await Promise.all(
     Array.from({ length: 8 }, (_, idx) => api(worker, mockEnv, '/api/chat/messages', 'POST', dave.token, idx === 0
       ? {
           channel: `dm_${dmBcId}`,
-          content: 'Concurrent intro #0 with attachment',
-          fileName: 'intro_doc.txt',
+          content: 'Concurrent direct #0 with attachment',
+          fileName: 'direct_doc.txt',
           fileType: 'text/plain',
           fileBase64: attPayloadB64,
         }
       : {
           channel: `dm_${dmBcId}`,
-          content: `Concurrent intro #${idx}`,
+          content: `Concurrent direct #${idx}`,
         }
     ))
   );
   const okCount = concurrentResults.filter(r => r.status === 201).length;
-  const forbiddenCount = concurrentResults.filter(r => r.status === 403).length;
   const bcDbRow = db.prepare(`SELECT status, unverified_count FROM direct_chats WHERE id = ?`).get(dmBcId);
   const bcMsgRows = db.prepare(`SELECT id, has_attachment FROM messages WHERE channel IN (?, ?)`).all(dmBcId, `dm_${dmBcId}`);
   const attMsgRow = bcMsgRows.find(m => m.has_attachment === 1);
 
   assertCheck(
-    'WA-DM 12 - Concurrent Intro Sends Strictly Enforces 5-Message Cap (5x 201, 3x 403)',
-    okCount === 5 &&
-    forbiddenCount === 3 &&
-    bcDbRow?.unverified_count === 5 &&
-    bcMsgRows.length === 5 &&
+    'WA-DM 12 - Concurrent Unverified Sends Succeed Without Cap (8x 201)',
+    okCount === 8 &&
+    bcDbRow?.status === 'unverified' &&
+    bcDbRow?.unverified_count === 8 &&
+    bcMsgRows.length === 8 &&
     Boolean(attMsgRow)
   );
 

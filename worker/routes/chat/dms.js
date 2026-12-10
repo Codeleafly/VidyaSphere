@@ -1,6 +1,6 @@
 /**
  * WhatsApp-Style 1-on-1 Direct Message Routes
- * Instant intro messaging (up to 5 messages), Save / Block controls, and Invitation Gate.
+ * Instant direct messaging (unverified until saved/replied), Save / Block controls, and Invitation Gate.
  */
 
 import { errorResponse, successResponse, safeDecodeParam } from '../../utils/response.js';
@@ -8,8 +8,6 @@ import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
 import { broadcastChatEvent } from './ws.js';
 import { emitNotification } from '../../utils/webPush.js';
-
-export const INTRO_MESSAGE_LIMIT = 5;
 
 export function parseDmId(channel) {
   if (!channel) return null;
@@ -69,10 +67,6 @@ function buildDmStatePayload(dm, userId, partner = null) {
     blockedByMe: Boolean(blockerId && blockerId === userId),
     blockedBy: blockerId,
     unverifiedCount,
-    introLimit: INTRO_MESSAGE_LIMIT,
-    introRemaining: status === 'unverified'
-      ? Math.max(0, INTRO_MESSAGE_LIMIT - unverifiedCount)
-      : (status === 'saved' ? INTRO_MESSAGE_LIMIT : 0),
     savedAt: dm.saved_at || null,
   };
 }
@@ -202,7 +196,7 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
         const payload = buildDmStatePayload(existing, auth.user.id, partnerObj);
         const msgMap = {
           saved: 'Direct chat is saved and active.',
-          unverified: `Direct chat with ${target.full_name} is open (${payload.introRemaining}/${INTRO_MESSAGE_LIMIT} intro messages left).`,
+          unverified: `Direct chat with ${target.full_name} is open. You can message immediately.`,
           blocked: payload.blockedByMe
             ? `You blocked ${target.full_name}. Unblock to resume messaging.`
             : `${target.full_name} blocked this chat. Send an invitation to reconnect.`,
@@ -235,8 +229,6 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
         blockedByMe: false,
         blockedBy: null,
         unverifiedCount: 0,
-        introLimit: INTRO_MESSAGE_LIMIT,
-        introRemaining: INTRO_MESSAGE_LIMIT,
         savedAt: null,
         partner: partnerObj,
       }, `Direct chat started with ${target.full_name}. You can message immediately.`, 201);
@@ -287,8 +279,6 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
           blockedBy: null,
           blockedByMe: false,
           unverifiedCount: 0,
-          introLimit: INTRO_MESSAGE_LIMIT,
-          introRemaining: INTRO_MESSAGE_LIMIT,
           savedAt: dm.saved_at || null,
         }, 'Chat is already saved.');
       }
@@ -339,8 +329,6 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
         blockedBy: null,
         blockedByMe: false,
         unverifiedCount: 0,
-        introLimit: INTRO_MESSAGE_LIMIT,
-        introRemaining: INTRO_MESSAGE_LIMIT,
       }, 'Chat saved! Permanent direct messaging is now active.');
     }
 
@@ -383,8 +371,6 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
           blockedBy: null,
           blockedByMe: false,
           unverifiedCount: 0,
-          introLimit: INTRO_MESSAGE_LIMIT,
-          introRemaining: INTRO_MESSAGE_LIMIT,
         }, 'Chat is already active.');
       }
       if (status !== 'blocked' && status !== 'invite_pending') {
@@ -430,8 +416,6 @@ export async function handleDmRoutes(request, env, path, method, ctx = null) {
         blockedBy: null,
         blockedByMe: false,
         unverifiedCount: 0,
-        introLimit: INTRO_MESSAGE_LIMIT,
-        introRemaining: INTRO_MESSAGE_LIMIT,
       }, 'Chat unblocked and saved! Permanent messaging resumed.');
     }
 
