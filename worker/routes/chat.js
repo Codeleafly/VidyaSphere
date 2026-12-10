@@ -15,7 +15,7 @@ export async function handleChatRoutes(request, env, path, method, ctx = null) {
   }
 
   if (path.startsWith('/api/chat/dms')) {
-    const res = await handleDmRoutes(request, env, path, method);
+    const res = await handleDmRoutes(request, env, path, method, ctx);
     if (res) return res;
   }
 

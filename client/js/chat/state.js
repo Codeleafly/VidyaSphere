@@ -12,6 +12,7 @@ export const chatState = {
   currentChannel: 'school',
   currentChatType: 'channel',
   activeDmData: null,
+  dmsMap: new Map(),
   currentGroupId: null,
   currentGroupRole: 'member',
   currentGroupName: '',
@@ -60,8 +61,14 @@ export function getDom() {
     onlineCountBadge: document.getElementById('online-count-badge'),
     currentChatIcon: document.getElementById('current-chat-icon'),
     dmPermissionBanner: document.getElementById('dm-permission-banner'),
+    dmPermissionBody: document.getElementById('dm-permission-body'),
+    dmPermissionIcon: document.getElementById('dm-permission-icon'),
     dmPermissionText: document.getElementById('dm-permission-text'),
     dmPermissionActions: document.getElementById('dm-permission-actions'),
+    dmWhatsappActions: document.getElementById('dm-whatsapp-actions'),
+    dmHeaderControls: document.getElementById('dm-header-controls'),
+    dmHeaderStatusPill: document.getElementById('dm-header-status-pill'),
+    dmHeaderActionBtn: document.getElementById('dm-header-action-btn'),
     groupInfoBtn: document.getElementById('group-info-btn'),
     groupMembersCountBadge: document.getElementById('group-members-count-badge'),
     editMsgModal: document.getElementById('edit-msg-modal'),
@@ -228,21 +235,24 @@ export function renderMessageHtml(msg) {
   ]);
   const canTeacherModHere = isViewerTeacher && chatState.currentChatType === 'channel' && teacherAllowedChannels.has(chatState.currentChannel);
   const isPublicOrGroup = chatState.currentChatType !== 'dm';
-  const canEdit = isMe && !String(msg.id).startsWith('temp_');
+  const isDmLocked = chatState.currentChatType === 'dm' && ['blocked', 'invite_pending', 'pending'].includes(chatState.activeDmData?.status);
+  const canEdit = isMe && !isDmLocked && !String(msg.id).startsWith('temp_');
   const canDelete = !String(msg.id).startsWith('temp_') && (isMe || (isPublicOrGroup && ((isViewerAdmin && (isViewerRoot || !isRoot)) || (canTeacherModHere && !isAdmin))));
-  const canPin = !String(msg.id).startsWith('temp_') && (isViewerAdmin || canTeacherModHere || (chatState.currentChatType === 'group' && chatState.currentGroupRole === 'admin'));
+  const canPin = !isDmLocked && !String(msg.id).startsWith('temp_') && (isViewerAdmin || canTeacherModHere || (chatState.currentChatType === 'group' && chatState.currentGroupRole === 'admin'));
 
   const actionsHtml = !String(msg.id).startsWith('temp_') ? `
     <div class="flex items-center gap-2 mt-1 opacity-85 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 text-[10px] transition flex-wrap">
-      <div class="inline-flex items-center gap-0.5 bg-white border border-[var(--md-outline)] rounded-full px-1.5 py-0.5 shadow-sm">
-        ${QUICK_REACTION_EMOJIS.map(em => `
-          <button type="button" class="react-chip-btn px-1 hover:scale-125 transition" data-msg-id="${escapeHtml(msg.id)}" data-emoji="${em}" title="React ${em}">${em}</button>
-        `).join('')}
-      </div>
-      <button type="button" class="reply-msg-btn text-slate-500 hover:text-[var(--md-primary)] flex items-center gap-0.5 font-semibold"
-        data-msg-id="${escapeHtml(msg.id)}" data-sender="${escapeHtml(senderName)}" data-content="${escapeHtml(msg.content)}" title="Reply">
-        <i data-lucide="corner-up-left" class="w-3 h-3"></i> Reply
-      </button>
+      ${!isDmLocked ? `
+        <div class="inline-flex items-center gap-0.5 bg-white border border-[var(--md-outline)] rounded-full px-1.5 py-0.5 shadow-sm">
+          ${QUICK_REACTION_EMOJIS.map(em => `
+            <button type="button" class="react-chip-btn px-1 hover:scale-125 transition" data-msg-id="${escapeHtml(msg.id)}" data-emoji="${em}" title="React ${em}">${em}</button>
+          `).join('')}
+        </div>
+        <button type="button" class="reply-msg-btn text-slate-500 hover:text-[var(--md-primary)] flex items-center gap-0.5 font-semibold"
+          data-msg-id="${escapeHtml(msg.id)}" data-sender="${escapeHtml(senderName)}" data-content="${escapeHtml(msg.content)}" title="Reply">
+          <i data-lucide="corner-up-left" class="w-3 h-3"></i> Reply
+        </button>
+      ` : ''}
       ${canPin ? `
         <button type="button" class="pin-msg-btn text-slate-500 hover:text-[var(--md-primary)] flex items-center gap-0.5 font-semibold"
           data-msg-id="${escapeHtml(msg.id)}" title="${isPinned ? 'Unpin' : 'Pin message'}">

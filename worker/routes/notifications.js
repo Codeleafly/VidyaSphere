@@ -167,11 +167,11 @@ export async function handleNotificationRoutes(request, env, path, method) {
         LIMIT 8
       `).bind(user.id, ...qaCls.params, ...sinceParam),
 
-      // 7: Chat Messages (excluding self; scoped to public hubs, class hubs, accepted DMs & groups)
+      // 7: Chat Messages (excluding self; scoped to public hubs, class hubs, unverified/saved DMs & accepted groups)
       env.DB.prepare(`
         SELECT m.id, m.sender_id, m.channel, m.content,
                strftime('%Y-%m-%dT%H:%M:%SZ', m.created_at) as created_at,
-               p.full_name as sender_name
+               p.full_name as sender_name, p.username as sender_username
         FROM messages m
         LEFT JOIN profiles p ON m.sender_id = p.id
         WHERE m.sender_id != ?
@@ -181,7 +181,7 @@ export async function handleNotificationRoutes(request, env, path, method) {
             OR EXISTS (
               SELECT 1 FROM direct_chats dc
               WHERE (dc.user1_id = ? OR dc.user2_id = ?)
-                AND dc.status = 'accepted'
+                AND dc.status IN ('unverified', 'saved', 'accepted')
                 AND (m.channel = dc.id OR m.channel = 'dm_' || dc.id)
             )
             OR EXISTS (
@@ -192,7 +192,7 @@ export async function handleNotificationRoutes(request, env, path, method) {
             )
           )
           ${sinceClause('m.created_at')}
-        ORDER BY m.created_at DESC
+        ORDER BY m.created_at DESC, m.rowid DESC
         LIMIT 12
       `).bind(
         user.id,
@@ -311,8 +311,9 @@ export async function handleNotificationRoutes(request, env, path, method) {
 
     for (const r of (chatRes.results || [])) {
       const ch = String(r.channel || 'school');
-      const title = ch.startsWith('dm_')
-        ? `DM from ${r.sender_name || 'Member'}`
+      const isDm = ch.startsWith('dm_');
+      const title = isDm
+        ? `DM from ${r.sender_name || 'Member'}${r.sender_username ? ` (@${r.sender_username})` : ''}`
         : (ch.startsWith('grp_') ? `Group • ${r.sender_name || 'Member'}` : `${r.sender_name || 'Member'} in #${ch}`);
       items.push({
         id: `notif_${r.id}`,
@@ -321,6 +322,7 @@ export async function handleNotificationRoutes(request, env, path, method) {
         body: String(r.content || '').slice(0, 120),
         url: `/dashboard/chat.html?channel=${encodeURIComponent(ch)}`,
         channel: ch,
+        ...(isDm ? { partnerName: r.sender_name || 'Member', senderUsername: r.sender_username || '' } : {}),
         targetClass: null,
         actorId: r.sender_id,
         createdAt: r.created_at,

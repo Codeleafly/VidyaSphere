@@ -17,7 +17,7 @@ import {
 import { generateId } from '../../auth/crypto.js';
 import { authenticate } from '../../auth/middleware.js';
 import { canTeacherModerateChannel, isRootAdminAccount } from '../../utils/teacherScope.js';
-import { parseDmId } from './dms.js';
+import { INTRO_MESSAGE_LIMIT, normalizeDmStatus, parseDmId, resolveEffectiveBlocker } from './dms.js';
 import { broadcastChatMessage, broadcastChatEvent } from './ws.js';
 import { emitNotification } from '../../utils/webPush.js';
 
@@ -48,6 +48,7 @@ function sanitizeMessageRow(m) {
 async function getTargetUsersForChannel(env, channel) {
   if (channel.startsWith('dm_')) {
     const canonicalDmId = parseDmId(channel);
+    if (!canonicalDmId) return new Set();
     const dm = await env.DB.prepare(
       `SELECT user1_id, user2_id FROM direct_chats WHERE id = ? OR id = ?`
     ).bind(canonicalDmId, canonicalDmId.replace('dm_', '')).first();
@@ -63,9 +64,12 @@ async function getTargetUsersForChannel(env, channel) {
   return null;
 }
 
-async function verifyChannelReadAccess(env, channel, user) {
+async function verifyChannelReadAccess(env, channel, user, { mode = 'read_history' } = {}) {
   if (channel.startsWith('dm_')) {
     const canonicalDmId = parseDmId(channel);
+    if (!canonicalDmId) {
+      return { error: errorResponse('Invalid direct chat ID', 400) };
+    }
     const dm = await env.DB.prepare(
       `SELECT * FROM direct_chats WHERE id = ? OR id = ?`
     ).bind(canonicalDmId, canonicalDmId.replace('dm_', '')).first();
@@ -74,11 +78,21 @@ async function verifyChannelReadAccess(env, channel, user) {
     if (dm.user1_id !== user.id && dm.user2_id !== user.id) {
       return { error: errorResponse('Access denied to private conversation', 403) };
     }
-    if (dm.status === 'pending') {
-      return { error: errorResponse('Chat permission pending. Awaiting acceptance.', 403) };
+    const allowedStatuses = new Set(['unverified', 'saved', 'accepted', 'blocked', 'invite_pending', 'pending', 'rejected']);
+    if (!allowedStatuses.has(dm.status)) {
+      return { error: errorResponse('Direct chat status is invalid.', 403) };
     }
-    if (dm.status === 'rejected') {
-      return { error: errorResponse('This chat invitation was declined.', 403) };
+    const normalized = normalizeDmStatus(dm.status);
+    if (mode === 'mutate' && (normalized === 'blocked' || normalized === 'invite_pending' || normalized === 'pending')) {
+      return { error: errorResponse('This direct chat is locked. Actions are disabled until accepted or unblocked.', 403) };
+    }
+    if (mode === 'attachment') {
+      if (normalized === 'pending') {
+        return { error: errorResponse('Direct chat is pending approval.', 403) };
+      }
+      if ((normalized === 'blocked' || normalized === 'invite_pending') && resolveEffectiveBlocker(dm) !== user.id) {
+        return { error: errorResponse('Access denied: this direct chat is blocked.', 403) };
+      }
     }
     return { matchChannels: [canonicalDmId, `dm_${canonicalDmId}`, channel] };
   }
@@ -96,6 +110,98 @@ async function verifyChannelReadAccess(env, channel, user) {
   }
 
   return { matchChannels: [channel] };
+}
+
+async function verifyChannelWriteAccess(env, rawChannel, authUser) {
+  if (rawChannel.startsWith('dm_')) {
+    const canonicalDmId = parseDmId(rawChannel);
+    if (!canonicalDmId) {
+      return { error: errorResponse('Invalid direct chat ID', 400) };
+    }
+    const dm = await env.DB.prepare(
+      `SELECT * FROM direct_chats WHERE id = ? OR id = ?`
+    ).bind(canonicalDmId, canonicalDmId.replace('dm_', '')).first();
+
+    if (!dm) return { error: errorResponse('Direct chat conversation not found', 404) };
+    if (dm.user1_id !== authUser.id && dm.user2_id !== authUser.id) {
+      return { error: errorResponse('Access denied to private conversation', 403) };
+    }
+
+    const otherUserId = dm.user1_id === authUser.id ? dm.user2_id : dm.user1_id;
+    const partnerProf = await env.DB.prepare(
+      `SELECT full_name, username FROM profiles WHERE id = ?`
+    ).bind(otherUserId).first().catch(() => null);
+    const partnerName = partnerProf?.full_name || 'this user';
+    const partnerUsername = partnerProf?.username || '';
+
+    const status = normalizeDmStatus(dm.status);
+    let dmMode = 'saved';
+    let dmNextCount = 0;
+
+    if (status === 'saved') {
+      dmMode = 'saved';
+    } else if (status === 'unverified') {
+      if (dm.requested_by === authUser.id) {
+        const currentCount = Number(dm.unverified_count || 0);
+        if (currentCount >= INTRO_MESSAGE_LIMIT) {
+          return {
+            error: errorResponse(
+              `Waiting for ${partnerName} to save this chat or reply before sending more messages.`,
+              403
+            ),
+          };
+        }
+        dmMode = 'unverified_intro';
+        dmNextCount = currentCount + 1;
+      } else {
+        dmMode = 'auto_save';
+      }
+    } else {
+      return {
+        error: errorResponse(
+          'This chat is blocked. Send an invitation and wait for acceptance to resume messaging.',
+          403
+        ),
+      };
+    }
+
+    return {
+      channel: canonicalDmId,
+      targetUsers: new Set([dm.user1_id, dm.user2_id]),
+      dmContext: {
+        dm,
+        dmMode,
+        dmNextCount,
+        partnerName,
+        partnerUsername,
+      },
+    };
+  }
+
+  if (rawChannel.startsWith('grp_')) {
+    const grpId = rawChannel.replace('grp_', '');
+    const member = await env.DB.prepare(
+      `SELECT user_id, invite_status FROM group_members WHERE group_id = ? AND user_id = ?`
+    ).bind(grpId, authUser.id).first();
+
+    if (!member) {
+      return { error: errorResponse('You are not a member of this study group', 403) };
+    }
+    if (member.invite_status !== 'accepted') {
+      return { error: errorResponse('Cannot send message. Please accept the group invitation first.', 403) };
+    }
+
+    const { results: grpMembers } = await env.DB.prepare(
+      `SELECT user_id FROM group_members WHERE group_id = ? AND invite_status = 'accepted'`
+    ).bind(grpId).all();
+    return {
+      channel: rawChannel,
+      targetUsers: new Set((grpMembers || []).map(m => m.user_id)),
+      dmContext: null,
+    };
+  }
+
+  return { channel: rawChannel, targetUsers: null, dmContext: null };
 }
 
 async function findChatAttachmentMessage(env, msgId) {
@@ -121,7 +227,7 @@ function toSqliteTimestamp(isoOrSql) {
 
 async function authorizeMessagePin(env, authUser, msg) {
   if (msg.channel.startsWith('dm_')) {
-    const access = await verifyChannelReadAccess(env, msg.channel, authUser);
+    const access = await verifyChannelReadAccess(env, msg.channel, authUser, { mode: 'mutate' });
     return access.error || null;
   }
   if (msg.channel.startsWith('grp_')) {
@@ -372,45 +478,11 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
         encIv = null;
       }
 
-      let targetUsers = null;
-      if (channel.startsWith('dm_')) {
-        const canonicalDmId = parseDmId(channel);
-        const dm = await env.DB.prepare(
-          `SELECT * FROM direct_chats WHERE id = ? OR id = ?`
-        ).bind(canonicalDmId, canonicalDmId.replace('dm_', '')).first();
-
-        if (!dm) return errorResponse('Direct chat conversation not found', 404);
-        if (dm.user1_id !== auth.user.id && dm.user2_id !== auth.user.id) {
-          return errorResponse('Access denied to private conversation', 403);
-        }
-        if (dm.status === 'pending') {
-          return errorResponse('Cannot send message. Chat permission is pending authorization.', 403);
-        }
-        if (dm.status === 'rejected') {
-          return errorResponse('Cannot send message. Chat invitation was declined.', 403);
-        }
-
-        channel = canonicalDmId;
-        targetUsers = new Set([dm.user1_id, dm.user2_id]);
-        await env.DB.prepare(`UPDATE direct_chats SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(dm.id).run();
-      } else if (channel.startsWith('grp_')) {
-        const grpId = channel.replace('grp_', '');
-        const member = await env.DB.prepare(
-          `SELECT user_id, invite_status FROM group_members WHERE group_id = ? AND user_id = ?`
-        ).bind(grpId, auth.user.id).first();
-
-        if (!member) {
-          return errorResponse('You are not a member of this study group', 403);
-        }
-        if (member.invite_status !== 'accepted') {
-          return errorResponse('Cannot send message. Please accept the group invitation first.', 403);
-        }
-
-        const { results: grpMembers } = await env.DB.prepare(
-          `SELECT user_id FROM group_members WHERE group_id = ? AND invite_status = 'accepted'`
-        ).bind(grpId).all();
-        targetUsers = new Set((grpMembers || []).map(m => m.user_id));
-      }
+      const writeAccess = await verifyChannelWriteAccess(env, channel, auth.user);
+      if (writeAccess.error) return writeAccess.error;
+      channel = writeAccess.channel;
+      const targetUsers = writeAccess.targetUsers;
+      const dmContext = writeAccess.dmContext;
 
       if (content && !fileBuffer) {
         const dup = await env.DB.prepare(`
@@ -464,29 +536,105 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
       const finalContent = content || (fileName ? `Shared attachment: ${fileName}` : '');
       const storageState = fileBuffer ? 'd1_pending' : 'none';
 
-      await env.DB.prepare(`
-        INSERT INTO messages (
-          id, sender_id, channel, content, is_edited, reply_to_id, reply_preview, reactions_json,
-          has_attachment, attachment_name, attachment_type, attachment_size,
-          is_encrypted, enc_key, enc_iv, storage_state
-        )
-        VALUES (?, ?, ?, ?, 0, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?)
-      `).bind(
-        msgId,
-        auth.user.id,
-        channel,
-        finalContent,
-        replyToId,
-        replyPreviewJson,
-        hasAttachment,
-        fileName || null,
-        fileType || null,
-        fileSize || 0,
-        isEncrypted ? 1 : 0,
-        encKey,
-        encIv,
-        storageState
-      ).run();
+      let dmStatusAfter = null;
+      let dmUnverifiedCountAfter = null;
+      let reservedIntroSlot = false;
+      let autoSavedTransition = false;
+
+      if (dmContext) {
+        if (dmContext.dmMode === 'unverified_intro') {
+          const reserveRow = await env.DB.prepare(`
+            UPDATE direct_chats
+            SET unverified_count = unverified_count + 1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND status = 'unverified' AND requested_by = ? AND unverified_count < ?
+            RETURNING unverified_count
+          `).bind(dmContext.dm.id, auth.user.id, INTRO_MESSAGE_LIMIT).first();
+
+          if (!reserveRow) {
+            const freshDm = await env.DB.prepare(
+              `SELECT status, unverified_count FROM direct_chats WHERE id = ?`
+            ).bind(dmContext.dm.id).first();
+            if (!freshDm) return errorResponse('Direct chat conversation not found', 404);
+            const freshStatus = normalizeDmStatus(freshDm.status);
+            if (freshStatus === 'saved') {
+              dmContext.dmMode = 'saved';
+              dmStatusAfter = 'saved';
+              dmUnverifiedCountAfter = 0;
+            } else if (freshStatus === 'unverified') {
+              return errorResponse(
+                `Waiting for ${dmContext.partnerName} to save this chat or reply before sending more messages.`,
+                403
+              );
+            } else {
+              return errorResponse(
+                'This chat is blocked. Send an invitation and wait for acceptance to resume messaging.',
+                403
+              );
+            }
+          } else {
+            reservedIntroSlot = true;
+            dmStatusAfter = 'unverified';
+            dmUnverifiedCountAfter = Number(reserveRow.unverified_count || dmContext.dmNextCount);
+          }
+        } else if (dmContext.dmMode === 'auto_save') {
+          const saveRes = await env.DB.prepare(`
+            UPDATE direct_chats
+            SET status = 'saved', blocked_by = NULL, unverified_count = 0,
+                saved_at = COALESCE(saved_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND status IN ('unverified', 'saved', 'accepted')
+          `).bind(dmContext.dm.id).run();
+          const savedChanges = saveRes?.meta?.changes ?? saveRes?.changes ?? 0;
+          if (savedChanges === 0) {
+            return errorResponse(
+              'This chat is blocked. Send an invitation and wait for acceptance to resume messaging.',
+              403
+            );
+          }
+          autoSavedTransition = true;
+          dmStatusAfter = 'saved';
+          dmUnverifiedCountAfter = 0;
+        } else {
+          dmStatusAfter = 'saved';
+          dmUnverifiedCountAfter = 0;
+        }
+      }
+
+      const rollbackReservedIntro = async () => {
+        if (!reservedIntroSlot || !dmContext?.dm?.id) return;
+        reservedIntroSlot = false;
+        await env.DB.prepare(
+          `UPDATE direct_chats SET unverified_count = MAX(0, unverified_count - 1) WHERE id = ? AND status = 'unverified'`
+        ).bind(dmContext.dm.id).run().catch(() => {});
+      };
+
+      try {
+        await env.DB.prepare(`
+          INSERT INTO messages (
+            id, sender_id, channel, content, is_edited, reply_to_id, reply_preview, reactions_json,
+            has_attachment, attachment_name, attachment_type, attachment_size,
+            is_encrypted, enc_key, enc_iv, storage_state
+          )
+          VALUES (?, ?, ?, ?, 0, ?, ?, '{}', ?, ?, ?, ?, ?, ?, ?, ?)
+        `).bind(
+          msgId,
+          auth.user.id,
+          channel,
+          finalContent,
+          replyToId,
+          replyPreviewJson,
+          hasAttachment,
+          fileName || null,
+          fileType || null,
+          fileSize || 0,
+          isEncrypted ? 1 : 0,
+          encKey,
+          encIv,
+          storageState
+        ).run();
+      } catch (insErr) {
+        await rollbackReservedIntro();
+        throw insErr;
+      }
 
       if (fileBuffer) {
         try {
@@ -498,7 +646,36 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
           await storeBinaryChunks(env, 'message_attachment_chunks', 'message_id', msgId, bytesToStore);
         } catch (attErr) {
           await env.DB.prepare(`DELETE FROM messages WHERE id = ?`).bind(msgId).run().catch(() => {});
+          await rollbackReservedIntro();
           return errorResponse(`Attachment storage failed: ${attErr.message}`, 500);
+        }
+      }
+
+      if (dmContext) {
+        if (autoSavedTransition) {
+          broadcastChatEvent({
+            type: 'dm_updated',
+            dmId: dmContext.dm.id,
+            channel,
+            status: 'saved',
+            requestedBy: dmContext.dm.requested_by,
+            blockedBy: null,
+            unverifiedCount: 0,
+            actorId: auth.user.id,
+          }, targetUsers);
+        } else if (reservedIntroSlot) {
+          broadcastChatEvent({
+            type: 'dm_updated',
+            dmId: dmContext.dm.id,
+            channel,
+            status: 'unverified',
+            requestedBy: dmContext.dm.requested_by,
+            blockedBy: null,
+            unverifiedCount: dmUnverifiedCountAfter,
+            actorId: auth.user.id,
+          }, targetUsers);
+        } else {
+          await env.DB.prepare(`UPDATE direct_chats SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(dmContext.dm.id).run();
         }
       }
 
@@ -543,6 +720,16 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
         isEncrypted,
         storage_state: storageState,
         storageState,
+        ...(dmContext ? {
+          dmId: dmContext.dm.id,
+          dmStatus: dmStatusAfter,
+          unverifiedCount: dmUnverifiedCountAfter,
+          introLimit: INTRO_MESSAGE_LIMIT,
+          introRemaining: dmStatusAfter === 'unverified'
+            ? Math.max(0, INTRO_MESSAGE_LIMIT - dmUnverifiedCountAfter)
+            : INTRO_MESSAGE_LIMIT,
+          partnerName: dmContext.partnerName,
+        } : {}),
         created_at: nowIso,
         createdAt: nowIso,
       };
@@ -551,7 +738,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
       const isDm = channel.startsWith('dm_');
       const isGrp = channel.startsWith('grp_');
       const notifTitle = isDm
-        ? `DM from ${auth.user.fullName}`
+        ? `DM from ${auth.user.fullName} (@${auth.user.username})`
         : (isGrp ? `Group chat • ${auth.user.fullName}` : `${auth.user.fullName} in #${channel}`);
       await emitNotification(env, ctx, {
         id: `notif_${msgId}`,
@@ -560,6 +747,13 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
         body: finalContent.slice(0, 120),
         url: `/dashboard/chat.html?channel=${encodeURIComponent(channel)}`,
         channel,
+        ...(isDm ? {
+          partnerName: auth.user.fullName,
+          recipientName: dmContext?.partnerName || null,
+          senderUsername: auth.user.username,
+          dmId: dmContext?.dm?.id || null,
+          dmStatus: dmStatusAfter,
+        } : {}),
         targetClass: null,
         actorId: auth.user.id,
         createdAt: nowIso,
@@ -591,7 +785,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
       existing = archivedHit.message;
     }
 
-    const access = await verifyChannelReadAccess(env, existing.channel, auth.user);
+    const access = await verifyChannelReadAccess(env, existing.channel, auth.user, { mode: 'mutate' });
     if (access.error) return access.error;
 
     try {
@@ -680,7 +874,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
         existing = archivedHit.message;
       }
 
-      const access = await verifyChannelReadAccess(env, existing.channel, auth.user);
+      const access = await verifyChannelReadAccess(env, existing.channel, auth.user, { mode: 'mutate' });
       if (access.error) return access.error;
 
       if (existing.sender_id !== auth.user.id) {
@@ -900,7 +1094,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     if (!archive) return errorResponse('Chat archive not found', 404);
 
     if (archive.channel.startsWith('dm_') || archive.channel.startsWith('grp_')) {
-      const access = await verifyChannelReadAccess(env, archive.channel, auth.user);
+      const access = await verifyChannelReadAccess(env, archive.channel, auth.user, { mode: 'attachment' });
       if (access.error) return access.error;
     }
 
@@ -933,7 +1127,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     if (!msg || msg.has_attachment !== 1) return errorResponse('Attachment message not found or expired', 404);
 
     if (msg.channel.startsWith('dm_') || msg.channel.startsWith('grp_')) {
-      const access = await verifyChannelReadAccess(env, msg.channel, auth.user);
+      const access = await verifyChannelReadAccess(env, msg.channel, auth.user, { mode: 'attachment' });
       if (access.error) return access.error;
     }
 
@@ -961,7 +1155,7 @@ export async function handleMessageRoutes(request, env, path, method, ctx = null
     if (!msg) return errorResponse('Attachment message not found or expired', 404);
 
     if (msg.channel.startsWith('dm_') || msg.channel.startsWith('grp_')) {
-      const access = await verifyChannelReadAccess(env, msg.channel, auth.user);
+      const access = await verifyChannelReadAccess(env, msg.channel, auth.user, { mode: 'attachment' });
       if (access.error) return access.error;
     }
 

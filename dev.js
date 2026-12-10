@@ -64,6 +64,87 @@ function ensurePhase6Columns(db) {
   db.exec(`UPDATE profiles SET class_name = '', division = '', roll_number = '' WHERE id = 'admin-root-001' OR is_root_admin = 1 OR username = 'admin';`);
 }
 
+// Idempotent rebuild for pre-existing direct_chats tables lacking WhatsApp-style DM columns/CHECK constraints
+export function ensureDirectChatsMigration(db) {
+  const row = db.prepare(`SELECT sql FROM sqlite_master WHERE type='table' AND name='direct_chats'`).get();
+  if (!row || !row.sql) return;
+  const ddl = row.sql;
+  if (
+    ddl.includes('blocked_by') &&
+    ddl.includes("'unverified'") &&
+    ddl.includes("'saved'") &&
+    ddl.includes("'blocked'") &&
+    ddl.includes("'invite_pending'") &&
+    ddl.includes('unverified_count') &&
+    ddl.includes('saved_at')
+  ) {
+    return;
+  }
+
+  const cols = db.prepare(`PRAGMA table_info(direct_chats)`).all().map(c => c.name);
+  const hasBlockedBy = cols.includes('blocked_by');
+  const hasUnverifiedCount = cols.includes('unverified_count');
+  const hasSavedAt = cols.includes('saved_at');
+
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    db.exec('PRAGMA defer_foreign_keys = ON;');
+    db.exec('DROP TABLE IF EXISTS direct_chats_new;');
+    db.exec(`
+      CREATE TABLE direct_chats_new (
+        id TEXT PRIMARY KEY,
+        user1_id TEXT NOT NULL,
+        user2_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'unverified' CHECK(status IN ('unverified', 'saved', 'blocked', 'invite_pending', 'pending', 'accepted', 'rejected')),
+        requested_by TEXT NOT NULL,
+        blocked_by TEXT DEFAULT NULL,
+        unverified_count INTEGER NOT NULL DEFAULT 0,
+        saved_at DATETIME DEFAULT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user1_id, user2_id),
+        FOREIGN KEY (user1_id) REFERENCES profiles(id) ON DELETE CASCADE,
+        FOREIGN KEY (user2_id) REFERENCES profiles(id) ON DELETE CASCADE,
+        FOREIGN KEY (requested_by) REFERENCES profiles(id) ON DELETE CASCADE
+      );
+    `);
+
+    const blockedByExpr = hasBlockedBy
+      ? `COALESCE(blocked_by, CASE WHEN status = 'rejected' THEN (CASE WHEN user1_id = requested_by THEN user2_id ELSE user1_id END) ELSE NULL END)`
+      : `CASE WHEN status = 'rejected' THEN (CASE WHEN user1_id = requested_by THEN user2_id ELSE user1_id END) ELSE NULL END`;
+    const countExpr = hasUnverifiedCount ? `COALESCE(unverified_count, 0)` : `0`;
+    const savedAtExpr = hasSavedAt
+      ? `COALESCE(saved_at, CASE WHEN status IN ('accepted', 'saved') THEN COALESCE(updated_at, created_at) ELSE NULL END)`
+      : `CASE WHEN status IN ('accepted', 'saved') THEN COALESCE(updated_at, created_at) ELSE NULL END`;
+
+    db.exec(`
+      INSERT INTO direct_chats_new (id, user1_id, user2_id, status, requested_by, blocked_by, unverified_count, saved_at, created_at, updated_at)
+      SELECT
+        id,
+        user1_id,
+        user2_id,
+        CASE status
+          WHEN 'accepted' THEN 'saved'
+          WHEN 'rejected' THEN 'blocked'
+          ELSE status
+        END,
+        requested_by,
+        ${blockedByExpr},
+        ${countExpr},
+        ${savedAtExpr},
+        created_at,
+        updated_at
+      FROM direct_chats;
+    `);
+    db.exec(`DROP TABLE direct_chats;`);
+    db.exec(`ALTER TABLE direct_chats_new RENAME TO direct_chats;`);
+    db.exec('COMMIT;');
+  } catch (err) {
+    db.exec('ROLLBACK;');
+    throw err;
+  }
+}
+
 if (isNewDb) {
   console.log('📦 Initializing local database schema & seed data...');
   sqlite.exec(fs.readFileSync('./schema.sql', 'utf8'));
@@ -73,6 +154,7 @@ if (isNewDb) {
   // Ensure schema tables & Phase 6 columns exist in case of partial runs
   sqlite.exec(fs.readFileSync('./schema.sql', 'utf8'));
   ensurePhase6Columns(sqlite);
+  ensureDirectChatsMigration(sqlite);
 }
 
 // 2. Cloudflare D1 Native Adapter
@@ -91,7 +173,12 @@ function createD1Adapter(db) {
       },
       async run() {
         const res = db.prepare(query).run(...boundParams);
-        return { success: true, changes: res.changes, lastRowId: res.lastInsertRowid };
+        return {
+          success: true,
+          changes: res.changes,
+          lastRowId: res.lastInsertRowid,
+          meta: { changes: Number(res.changes || 0), last_row_id: res.lastInsertRowid },
+        };
       }
     };
   }

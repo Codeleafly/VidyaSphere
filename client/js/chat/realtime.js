@@ -679,6 +679,9 @@ export async function handleChatSubmit(e) {
     if (data.createdAt || data.created_at) {
       chatState.lastMessageCreatedAt = data.createdAt || data.created_at;
     }
+    if (data.dmStatus && typeof chatState.onDmStateUpdated === 'function') {
+      chatState.onDmStateUpdated(data);
+    }
 
     sendTypingSignal(false);
     setTimeout(syncNewMessages, 350);
@@ -691,8 +694,8 @@ export async function handleChatSubmit(e) {
     showToast(err.message, 'error');
   } finally {
     chatState.isSendingMessage = false;
-    if (sendBtn) sendBtn.disabled = false;
-    chatInput.focus();
+    if (sendBtn) sendBtn.disabled = Boolean(chatInput?.disabled);
+    if (!chatInput?.disabled) chatInput?.focus();
   }
 }
 
@@ -763,6 +766,10 @@ export function connectWebSocket(onDmUpdate) {
         const data = JSON.parse(event.data);
         if (data.type === 'notification') {
           handleRealtimeNotificationEvent(data);
+          return;
+        }
+        if (data.type === 'dm_updated') {
+          if (onDmUpdate) onDmUpdate(data);
           return;
         }
         if ((data.type === 'pong' || data.type === 'presence') && onlineCountBadge && data.onlineCount) {
@@ -842,7 +849,7 @@ export function connectWebSocket(onDmUpdate) {
             }
           }
 
-          if (onDmUpdate) onDmUpdate();
+          if (onDmUpdate) onDmUpdate({ type: 'new_message', message: msg });
         }
       } catch { /* ignore */ }
     };

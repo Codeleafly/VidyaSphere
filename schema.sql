@@ -266,13 +266,16 @@ CREATE TABLE IF NOT EXISTS audit_archives (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
--- PHASE 4: Direct Message Consent & Conversations (Permission-Based Direct Messaging)
+-- PHASE 4 & 9: WhatsApp-Style Direct Messaging (Instant Intro + Save / Block / Invitation Gate)
 CREATE TABLE IF NOT EXISTS direct_chats (
     id TEXT PRIMARY KEY,
     user1_id TEXT NOT NULL,
     user2_id TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'accepted', 'rejected')),
+    status TEXT NOT NULL DEFAULT 'unverified' CHECK(status IN ('unverified', 'saved', 'blocked', 'invite_pending', 'pending', 'accepted', 'rejected')),
     requested_by TEXT NOT NULL,
+    blocked_by TEXT DEFAULT NULL,
+    unverified_count INTEGER NOT NULL DEFAULT 0,
+    saved_at DATETIME DEFAULT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user1_id, user2_id),
