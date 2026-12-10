@@ -12,7 +12,7 @@ import {
   loadMessages, syncNewMessages, initEditMessageModal, handleChatSubmit,
   connectWebSocket, clearReplyTarget, sendTypingSignal
 } from '/js/chat/realtime.js';
-import { loadDmsList, selectDmConversation, initDmUi } from '/js/chat/dms.js';
+import { loadDmsList, selectDmConversation, initDmUi, handleRealtimeDmEvent, hideDmHeaderControls } from '/js/chat/dms.js';
 import { loadGroupsList, initGroupsUi } from '/js/chat/groups.js';
 
 const user = initDashboardShell({
@@ -119,6 +119,7 @@ function activateChannel(channel, title, activeBtn = null) {
   chatState.currentChannel = channel;
   chatState.activeDmData = null;
   chatState.currentGroupId = null;
+  hideDmHeaderControls();
   chatState.typingUsers.clear();
   dom.typingIndicatorBar?.classList.add('hidden');
   dom.groupInfoBtn?.classList.add('hidden');
@@ -267,19 +268,9 @@ if (user) {
     btn.addEventListener('click', () => switchChatSidebarTab(btn.dataset.target, { autoLoad: true }));
   });
 
-  // Accept / Decline DM or Group invite
+  // Accept / Decline Group invite (DMs use dedicated WhatsApp-style action controls)
   document.getElementById('accept-dm-btn')?.addEventListener('click', async () => {
-    if (chatState.currentChatType === 'dm' && chatState.activeDmData) {
-      try {
-        await apiRequest(`/chat/dms/${encodeURIComponent(chatState.activeDmData.dmId)}/accept`, { method: 'POST' });
-        showToast('Chat request accepted!', 'success');
-        chatState.activeDmData.status = 'accepted';
-        selectDmConversation(chatState.activeDmData);
-        loadDmsList();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-    } else if (chatState.currentChatType === 'group' && chatState.currentGroupId) {
+    if (chatState.currentChatType === 'group' && chatState.currentGroupId) {
       try {
         await apiRequest(`/chat/groups/${encodeURIComponent(chatState.currentGroupId)}/accept`, { method: 'POST' });
         showToast('Joined study group successfully!', 'success');
@@ -298,16 +289,7 @@ if (user) {
   });
 
   document.getElementById('decline-dm-btn')?.addEventListener('click', async () => {
-    if (chatState.currentChatType === 'dm' && chatState.activeDmData) {
-      try {
-        await apiRequest(`/chat/dms/${encodeURIComponent(chatState.activeDmData.dmId)}/decline`, { method: 'POST' });
-        showToast('Chat request declined.', 'info');
-        loadDmsList();
-        document.querySelector('.channel-item[data-channel="school"]')?.click();
-      } catch (err) {
-        showToast(err.message, 'error');
-      }
-    } else if (chatState.currentChatType === 'group' && chatState.currentGroupId) {
+    if (chatState.currentChatType === 'group' && chatState.currentGroupId) {
       try {
         await apiRequest(`/chat/groups/${encodeURIComponent(chatState.currentGroupId)}/decline`, { method: 'POST' });
         showToast('Group invitation declined.', 'info');
@@ -322,16 +304,42 @@ if (user) {
   dom.chatForm?.addEventListener('submit', handleChatSubmit);
   document.getElementById('refresh-chat-btn')?.addEventListener('click', loadMessages);
 
+  const onRealtimeDm = (evt) => {
+    if (evt && evt.type === 'dm_updated') {
+      handleRealtimeDmEvent(evt);
+      return;
+    }
+    if (evt?.message?.channel?.startsWith('dm_') || !document.getElementById('dms-list')?.classList.contains('hidden')) {
+      loadDmsList();
+    }
+  };
+
+  chatState.onDmStateUpdated = (msgData) => {
+    handleRealtimeDmEvent({
+      dmId: msgData.dmId,
+      channel: msgData.channel,
+      status: msgData.dmStatus,
+      unverifiedCount: msgData.unverifiedCount,
+      actorId: user.id,
+    });
+  };
+
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
       syncNewMessages();
-      if (!chatState.ws || chatState.ws.readyState !== WebSocket.OPEN) connectWebSocket(loadDmsList);
+      if (chatState.currentChatType === 'dm' || !document.getElementById('dms-list')?.classList.contains('hidden')) {
+        loadDmsList();
+      }
+      if (!chatState.ws || chatState.ws.readyState !== WebSocket.OPEN) connectWebSocket(onRealtimeDm);
     }
   });
   window.addEventListener('focus', () => syncNewMessages());
   window.addEventListener('online', () => {
     syncNewMessages();
-    connectWebSocket(loadDmsList);
+    if (chatState.currentChatType === 'dm' || !document.getElementById('dms-list')?.classList.contains('hidden')) {
+      loadDmsList();
+    }
+    connectWebSocket(onRealtimeDm);
   });
 
   initEditMessageModal();
@@ -384,7 +392,5 @@ if (user) {
   }
 
   loadAllStudents().catch(() => {});
-  connectWebSocket(() => {
-    if (!document.getElementById('dms-list')?.classList.contains('hidden')) loadDmsList();
-  });
+  connectWebSocket(onRealtimeDm);
 }

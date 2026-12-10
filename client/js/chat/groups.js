@@ -6,6 +6,7 @@ import { apiRequest } from '/js/api.js';
 import { escapeHtml, initIcons, showToast, bindModalBackdropAndEsc, formatMemberSubline, renderRoleBadgeHtml, isRootUser } from '/js/ui.js';
 import { chatState, getDom, closeChannelsDrawer, loadAllStudents } from '/js/chat/state.js';
 import { loadMessages, clearReplyTarget } from '/js/chat/realtime.js';
+import { hideDmHeaderControls } from '/js/chat/dms.js';
 
 export async function loadGroupsList(openGroupId = null) {
   const container = document.getElementById('groups-items-container');
@@ -117,6 +118,7 @@ export function selectGroupConversation(data) {
   chatState.currentGroupInviteStatus = data.inviteStatus || 'accepted';
   chatState.currentChannel = `grp_${data.groupId}`;
   chatState.activeDmData = null;
+  hideDmHeaderControls();
 
   closeChannelsDrawer();
 
@@ -137,6 +139,7 @@ export function selectGroupConversation(data) {
   groupMembersCountBadge.textContent = `${data.memberCount || 1} Members`;
 
   if (chatState.currentGroupInviteStatus === 'pending') {
+    dmPermissionBanner.className = 'px-2.5 py-2 bg-amber-50 border-b border-amber-200/80 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0';
     dmPermissionBanner.classList.remove('hidden');
     dmPermissionText.textContent = `${data.creatorName || 'A classmate'} invited you to join "${data.name}". Accept invitation to join?`;
     dmPermissionActions.classList.remove('hidden');

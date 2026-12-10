@@ -265,18 +265,23 @@ export async function runNotificationAndPreviewTests({ worker, mockEnv, db, admi
     (dPastSince.notifications || []).some(n => n.id === `notif_${note10.id}`)
   );
 
-  // 4. Pending/Rejected DM & Pending Study Group Privacy in /api/notifications/feed
+  // 4. Unverified/Saved vs Pending/Blocked DM & Pending Study Group Privacy in /api/notifications/feed
+  const stuId = (await (await worker.fetch(new Request('http://localhost/api/auth/me', { headers: { 'Authorization': `Bearer ${studentToken}` } }), mockEnv)).json()).user.id;
   const rPrivDmReq = await worker.fetch(new Request('http://localhost/api/chat/dms/request', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${studentToken}` },
     body: JSON.stringify({ targetUsername: 'rohan_9a_notif' }),
   }), mockEnv);
   const privDmId = (await rPrivDmReq.json()).id;
-  // Simulate a stray/pending DM message row in DB and ensure feed NEVER leaks it
-  db.prepare(`INSERT INTO messages (id, sender_id, channel, content) VALUES ('msg_pending_dm_leak', ?, ?, 'Secret pending DM text')`)
-    .run((await (await worker.fetch(new Request('http://localhost/api/auth/me', { headers: { 'Authorization': `Bearer ${studentToken}` } }), mockEnv)).json()).user.id, privDmId);
+  // Unverified DM message notifies recipient rohan_9a_notif, NEVER leaks to non-participant Admin
+  const rPrivDmMsg = await worker.fetch(new Request('http://localhost/api/chat/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${studentToken}` },
+    body: JSON.stringify({ channel: `dm_${privDmId}`, content: 'Unverified direct intro message' }),
+  }), mockEnv);
+  const privDmMsgId = (await rPrivDmMsg.json()).id;
 
-  // Rejected DM also must NEVER leak
+  // Blocked DM (via /decline or /block) AND legacy 'pending' DM must NEVER leak
   const rRejDmReq = await worker.fetch(new Request('http://localhost/api/chat/dms/request', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${tchToken}` },
@@ -287,8 +292,14 @@ export async function runNotificationAndPreviewTests({ worker, mockEnv, db, admi
     method: 'POST',
     headers: { 'Authorization': `Bearer ${c9Token}` },
   }), mockEnv);
-  db.prepare(`INSERT INTO messages (id, sender_id, channel, content) VALUES ('msg_rejected_dm_leak', ?, ?, 'Secret rejected DM text')`)
+  db.prepare(`INSERT INTO messages (id, sender_id, channel, content) VALUES ('msg_rejected_dm_leak', ?, ?, 'Secret blocked DM text')`)
     .run(tchId, rejDmId);
+
+  const c9UserId = (await (await worker.fetch(new Request('http://localhost/api/auth/me', { headers: { 'Authorization': `Bearer ${c9Token}` } }), mockEnv)).json()).user.id;
+  db.prepare(`INSERT INTO direct_chats (id, user1_id, user2_id, status, requested_by) VALUES ('dm_legacy_pending_leak', ?, ?, 'pending', 'admin-root-001')`)
+    .run(['admin-root-001', c9UserId].sort()[0], ['admin-root-001', c9UserId].sort()[1]);
+  db.prepare(`INSERT INTO messages (id, sender_id, channel, content) VALUES ('msg_pending_dm_leak', 'admin-root-001', 'dm_legacy_pending_leak', 'Secret pending DM text')`)
+    .run();
 
   // Pending Study Group invite must NEVER leak group messages to pending invitee (or unjoined Admin)
   const rPrivGrp = await worker.fetch(new Request('http://localhost/api/chat/groups', {
@@ -315,7 +326,7 @@ export async function runNotificationAndPreviewTests({ worker, mockEnv, db, admi
     headers: { 'Authorization': `Bearer ${adminToken}` },
   }), mockEnv)).json()).notifications || []).map(n => n.id));
 
-  // Accept DM & Group -> now rohan_9a_notif sees accepted DM & Group, while Admin STILL cannot
+  // Save DM & Accept Group -> now rohan_9a_notif sees Group + DM, while Admin STILL cannot
   await worker.fetch(new Request(`http://localhost/api/chat/dms/${privDmId}/accept`, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${c9Token}` },
@@ -330,13 +341,14 @@ export async function runNotificationAndPreviewTests({ worker, mockEnv, db, admi
   }), mockEnv)).json()).notifications || []).map(n => n.id));
 
   assertCheck(
-    'Notifications - Pending/Rejected DM & Pending Study Group Privacy Enforced',
+    'Notifications - Unverified/Saved DM Allowed for Participant, Pending/Blocked DM & Pending Group Blocked',
     !c9FeedBeforeAccept.has('notif_msg_pending_dm_leak') &&
     !c9FeedBeforeAccept.has('notif_msg_rejected_dm_leak') &&
     !c9FeedBeforeAccept.has(`notif_${grpMsg.id}`) &&
     !adminFeedPriv.has('notif_msg_pending_dm_leak') &&
+    !adminFeedPriv.has(`notif_${privDmMsgId}`) &&
     !adminFeedPriv.has(`notif_${grpMsg.id}`) &&
-    c9FeedAfterAccept.has('notif_msg_pending_dm_leak') &&
+    c9FeedBeforeAccept.has(`notif_${privDmMsgId}`) &&
     !c9FeedAfterAccept.has('notif_msg_rejected_dm_leak') &&
     c9FeedAfterAccept.has(`notif_${grpMsg.id}`)
   );

@@ -13,6 +13,7 @@ import { runExtrasVerificationTests } from './tests/extras.js';
 import { runPhase7StorageTests } from './tests/phase7_storage.js';
 import { runNotificationAndPreviewTests } from './tests/notifications.js';
 import { runEditAndWiringTests } from './tests/edit_wiring.js';
+import { runWhatsappDmTests } from './tests/whatsapp_dm.js';
 
 console.log("=================================================");
 console.log("   🎓 VIDYASPHERE MASTER VERIFICATION SUITE      ");
@@ -31,7 +32,7 @@ function createD1Mock(sqliteDb) {
       async all() { return { results: sqliteDb.prepare(query).all(...boundParams) || [] }; },
       async run() {
         const res = sqliteDb.prepare(query).run(...boundParams);
-        return { success: true, changes: res.changes };
+        return { success: true, changes: res.changes, meta: { changes: Number(res.changes || 0) } };
       }
     };
   }
@@ -306,7 +307,7 @@ async function runTests() {
   const dDeleteExam = await rDeleteExam.json();
   console.log("✓ [Phase 5 - Admin Deletes Exam Schedule]:", dDeleteExam.success ? 'PASS' : 'FAIL');
 
-  // 22. Phase 4: Consent-First Direct Messaging (Send DM request)
+  // 22. Phase 4 & 9: WhatsApp-Style Direct Messaging (Start DM immediately in 'unverified' state)
   const rDmReq = await worker.fetch(new Request('http://localhost/api/chat/dms/request', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
@@ -314,29 +315,38 @@ async function runTests() {
   }), mockEnv);
   const dDmReq = await rDmReq.json();
   const dmId = dDmReq.id;
-  console.log("✓ [Phase 4 - Consent-First DM Request Sent (Pending)]: ", dDmReq.success && dDmReq.status === 'pending' ? 'PASS' : 'FAIL');
+  console.log("✓ [Phase 4 - Direct Chat Opened Instantly (Unverified)]: ", dDmReq.success && dDmReq.status === 'unverified' ? 'PASS' : 'FAIL');
 
-  // 23. Phase 4: Privacy Security Check - Cannot message in DM before recipient accepts (403)
+  // 23. Phase 4 & 9: Intro Messaging Works Immediately (5 intro limit -> 6th blocked 403 until Save/Reply)
+  let introOk = true;
+  for (let i = 1; i <= 5; i++) {
+    const rIntro = await worker.fetch(new Request('http://localhost/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
+      body: JSON.stringify({ channel: `dm_${dmId}`, content: `Intro ping ${i}` })
+    }), mockEnv);
+    if (rIntro.status !== 201) introOk = false;
+  }
   const rDmBlocked = await worker.fetch(new Request('http://localhost/api/chat/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
-    body: JSON.stringify({ channel: `dm_${dmId}`, content: 'Hi admin, are notes available?' })
+    body: JSON.stringify({ channel: `dm_${dmId}`, content: 'Hi admin, 6th message before save!' })
   }), mockEnv);
-  console.log("✓ [Privacy Security - DM Blocked Until Accepted (403)]: ", rDmBlocked.status === 403 ? 'PASS' : 'FAIL');
+  console.log("✓ [Privacy Security - Intro Limit (5 Allowed, 6th Blocked 403)]: ", (introOk && rDmBlocked.status === 403) ? 'PASS' : 'FAIL');
 
-  // 24. Phase 4: Recipient Accepts Direct Chat
+  // 24. Phase 4 & 9: Recipient Saves Direct Chat -> 'saved'
   const rDmAccept = await worker.fetch(new Request(`http://localhost/api/chat/dms/${dmId}/accept`, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${adminToken}` }
   }), mockEnv);
   const dDmAccept = await rDmAccept.json();
-  console.log("✓ [Phase 4 - Recipient Accepts Direct Chat]:", dDmAccept.success && dDmAccept.status === 'accepted' ? 'PASS' : 'FAIL');
+  console.log("✓ [Phase 4 - Recipient Saves Direct Chat]:", dDmAccept.success && dDmAccept.status === 'saved' ? 'PASS' : 'FAIL');
 
-  // 25. Phase 4: Private 1-on-1 Messages Allowed After Acceptance
+  // 25. Phase 4: Permanent 1-on-1 Messages Allowed After Saving
   const rDmMsg = await worker.fetch(new Request('http://localhost/api/chat/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${activeStudentToken}` },
-    body: JSON.stringify({ channel: `dm_${dmId}`, content: 'Hello Admin, thank you for accepting my chat!' })
+    body: JSON.stringify({ channel: `dm_${dmId}`, content: 'Hello Admin, thank you for saving my chat!' })
   }), mockEnv);
   const dDmMsg = await rDmMsg.json();
   const testDmMsgId = dDmMsg.id;
@@ -706,8 +716,15 @@ async function runTests() {
     studentToken: priyaTokenP6,
   });
 
+  await runWhatsappDmTests({
+    worker,
+    mockEnv,
+    db,
+    adminToken,
+  });
+
   console.log("\n=================================================");
-  console.log(" 🎉 ALL 108 VERIFICATION MODULES (114 CHECKS) PASSED (100%) ");
+  console.log(" 🎉 ALL 123 VERIFICATION MODULES (129 CHECKS) PASSED (100%) ");
   console.log("=================================================");
 }
 

@@ -98,20 +98,24 @@
 
       <!-- Chat Top Bar -->
       <div class="px-2.5 sm:px-4 py-2 border-b border-[var(--md-outline)] flex items-center justify-between gap-1.5 shrink-0 glass">
-        <div class="flex items-center gap-2 overflow-hidden min-w-0">
+        <div class="flex items-center gap-2 overflow-hidden min-w-0 flex-1">
           <button id="toggle-channels-mob-btn" class="md:hidden w-8 h-8 flex items-center justify-center rounded-full bg-[var(--md-surface-container)] hover:bg-[var(--md-surface-container-high)] text-[var(--md-on-surface)] shrink-0" title="Switch Channel or DMs" aria-label="Open conversations">
             <i data-lucide="menu" class="w-4 h-4"></i>
           </button>
           <div class="w-8 h-8 rounded-xl bg-[var(--md-primary-container)] text-[var(--md-on-primary-container)] flex items-center justify-center font-bold shrink-0" id="current-chat-icon">
             <i data-lucide="hash" class="w-3.5 h-3.5"></i>
           </div>
-          <div class="overflow-hidden min-w-0">
-            <div class="flex items-center gap-1.5">
+          <div class="overflow-hidden min-w-0 flex-1">
+            <div class="flex items-center gap-1.5 min-w-0">
               <h2 class="font-extrabold text-sm sm:text-base truncate" id="channel-name">School Hub</h2>
               <button id="group-info-btn" class="hidden px-2 py-0.5 rounded-full bg-[var(--md-secondary-container)] text-[var(--md-on-secondary-container)] text-[10px] font-bold items-center gap-1 shrink-0 transition" title="Manage Group Members">
                 <i data-lucide="users" class="w-3 h-3"></i>
                 <span id="group-members-count-badge">Members</span>
               </button>
+              <div id="dm-header-controls" class="hidden items-center gap-1 shrink-0">
+                <span id="dm-header-status-pill" class="px-2 py-0.5 rounded-full text-[9px] font-extrabold tracking-wide"></span>
+                <button type="button" id="dm-header-action-btn" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold border transition"></button>
+              </div>
             </div>
             <div class="flex items-center gap-1 text-[10px] text-[var(--md-on-surface-variant)]">
               <span id="connection-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
@@ -141,16 +145,17 @@
         <button type="button" id="clear-chat-search-btn" class="px-2.5 py-1 rounded-full bg-white text-[10px] font-bold border border-[var(--md-outline)] shrink-0">Close</button>
       </div>
 
-      <!-- Consent Banner (Pending DM or Group Invite) -->
-      <div id="dm-permission-banner" class="hidden p-2.5 bg-amber-50 border-b border-amber-200/80 text-xs flex flex-col sm:flex-row items-center justify-between gap-2 shrink-0">
-        <div class="flex items-center gap-2 text-amber-950">
-          <i data-lucide="shield-alert" class="w-4 h-4 text-amber-700 shrink-0"></i>
-          <span id="dm-permission-text" class="font-medium">Chat request is awaiting approval.</span>
+      <!-- Direct Chat Control / Group Invite Banner -->
+      <div id="dm-permission-banner" class="hidden px-2.5 py-2 bg-amber-50 border-b border-amber-200/80 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+        <div class="flex items-start sm:items-center gap-2 min-w-0 flex-1 text-amber-950" id="dm-permission-body">
+          <i id="dm-permission-icon" data-lucide="shield-alert" class="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0"></i>
+          <span id="dm-permission-text" class="font-medium leading-snug break-words min-w-0 flex-1">Chat request is awaiting approval.</span>
         </div>
-        <div id="dm-permission-actions" class="flex items-center gap-1.5 shrink-0">
+        <div id="dm-permission-actions" class="flex items-center gap-1.5 shrink-0 flex-wrap">
           <button id="accept-dm-btn" class="min-h-[28px] px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full font-bold text-[11px] transition">Accept</button>
           <button id="decline-dm-btn" class="min-h-[28px] px-3 py-1 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-full font-bold text-[11px] transition">Decline</button>
         </div>
+        <div id="dm-whatsapp-actions" class="hidden items-center gap-1.5 shrink-0 flex-wrap"></div>
       </div>
 
       <!-- Expandable Pinned Messages Bar -->
@@ -265,8 +270,15 @@
         </h3>
         <button id="close-dm-modal" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-4 h-4"></i></button>
       </div>
-      <p class="text-xs text-[var(--md-on-surface-variant)] leading-relaxed shrink-0">Select any student, teacher, or admin to send a consent-first chat request.</p>
-      <input type="text" id="student-search-input" placeholder="Search by name, @username, class, or roll #..."
+      <p class="text-xs text-[var(--md-on-surface-variant)] leading-relaxed shrink-0">Enter a @username or roll number to message directly, or pick any member below.</p>
+      <form id="dm-quick-start-form" class="flex items-center gap-1.5 shrink-0">
+        <input type="text" id="dm-quick-lookup-input" placeholder="Enter @username or roll # (e.g. @aarav_10a_21 or 21)"
+          class="m3-input flex-1 min-w-0 px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs">
+        <button type="submit" id="dm-quick-start-btn" class="m3-btn-primary m3-btn-compact px-3 py-2 text-[11px] shrink-0 whitespace-nowrap">
+          Start Chat
+        </button>
+      </form>
+      <input type="text" id="student-search-input" placeholder="Filter directory by name, @username, class, or roll #..."
         class="m3-input w-full px-3.5 py-2 rounded-full border border-[var(--md-outline)] text-xs shrink-0">
       <div id="student-picker-list" class="flex-1 overflow-y-auto space-y-1 text-xs divide-y divide-slate-100 min-h-[140px]">
         <p class="text-center text-slate-400 py-4 text-[11px]">Loading directory...</p>
