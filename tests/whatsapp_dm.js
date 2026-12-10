@@ -569,11 +569,155 @@ export async function runWhatsappDmTests({ worker, mockEnv, db, adminToken }) {
   const fkPen = fkLegacyDb.prepare(`SELECT * FROM direct_chats WHERE id = 'dm_fk_pen'`).get();
 
   assertCheck(
-    'WA-DM 15 - Migration 006 Safe Under Foreign Keys & Preserves accepted/rejected/pending',
+    'WA-DM 15 - Migration 006 Safe Under Foreign Keys & Maps accepted->saved, rejected->blocked, pending->unverified',
     fkAcc?.status === 'saved' &&
     Boolean(fkAcc?.saved_at) &&
     fkRej?.status === 'blocked' &&
     fkRej?.blocked_by === 'u3' &&
-    fkPen?.status === 'pending'
+    fkPen?.status === 'unverified' &&
+    fkPen?.unverified_count === 0
+  );
+
+  // 16. Verify migrations/007_reset_pending_dms.sql is idempotent & resets legacy 'pending' while preserving other states
+  const mig007Db = new DatabaseSync(':memory:');
+  mig007Db.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE profiles (id TEXT PRIMARY KEY);
+    INSERT INTO profiles (id) VALUES ('u1'), ('u2'), ('u3'), ('u4'), ('u5');
+    CREATE TABLE direct_chats (
+      id TEXT PRIMARY KEY,
+      user1_id TEXT NOT NULL,
+      user2_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'unverified' CHECK(status IN ('unverified', 'saved', 'blocked', 'invite_pending', 'pending', 'accepted', 'rejected')),
+      requested_by TEXT NOT NULL,
+      blocked_by TEXT DEFAULT NULL,
+      unverified_count INTEGER NOT NULL DEFAULT 0,
+      saved_at DATETIME DEFAULT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(user1_id, user2_id),
+      FOREIGN KEY (user1_id) REFERENCES profiles(id) ON DELETE CASCADE,
+      FOREIGN KEY (user2_id) REFERENCES profiles(id) ON DELETE CASCADE,
+      FOREIGN KEY (requested_by) REFERENCES profiles(id) ON DELETE CASCADE
+    );
+    INSERT INTO direct_chats (id, user1_id, user2_id, status, requested_by, blocked_by, unverified_count) VALUES
+      ('dm_007_pen', 'u1', 'u2', 'pending', 'u1', NULL, 2),
+      ('dm_007_sav', 'u1', 'u3', 'saved', 'u1', NULL, 0),
+      ('dm_007_blk', 'u1', 'u4', 'blocked', 'u1', 'u4', 0),
+      ('dm_007_inv', 'u1', 'u5', 'invite_pending', 'u1', 'u5', 0);
+  `);
+  const mig007Sql = fs.readFileSync('./migrations/007_reset_pending_dms.sql', 'utf8');
+  mig007Db.exec(mig007Sql);
+  mig007Db.exec(mig007Sql);
+
+  const m7Pen = mig007Db.prepare(`SELECT * FROM direct_chats WHERE id = 'dm_007_pen'`).get();
+  const m7Sav = mig007Db.prepare(`SELECT * FROM direct_chats WHERE id = 'dm_007_sav'`).get();
+  const m7Blk = mig007Db.prepare(`SELECT * FROM direct_chats WHERE id = 'dm_007_blk'`).get();
+  const m7Inv = mig007Db.prepare(`SELECT * FROM direct_chats WHERE id = 'dm_007_inv'`).get();
+
+  assertCheck(
+    'WA-DM 16 - Migration 007 Idempotent Reset (pending->unverified, Preserves saved/blocked/invite_pending)',
+    m7Pen?.status === 'unverified' &&
+    m7Pen?.unverified_count === 0 &&
+    m7Pen?.blocked_by === null &&
+    m7Sav?.status === 'saved' &&
+    m7Blk?.status === 'blocked' &&
+    m7Blk?.blocked_by === 'u4' &&
+    m7Inv?.status === 'invite_pending' &&
+    m7Inv?.blocked_by === 'u5'
+  );
+
+  // 17. Live API: legacy 'pending' DM auto-upgrades on /start and direct messaging, while 'invite_pending' remains gated
+  const [btU1, btU2] = [bob.id, teacher.id].sort();
+  const legacyPen1Id = 'dm_legpen1';
+  db.prepare(`
+    INSERT INTO direct_chats (id, user1_id, user2_id, status, requested_by, blocked_by, unverified_count)
+    VALUES (?, ?, ?, 'pending', ?, NULL, 0)
+  `).run(legacyPen1Id, btU1, btU2, bob.id);
+
+  const rListLegacy = await api(worker, mockEnv, '/api/chat/dms', 'GET', bob.token);
+  const dListLegacy = await rListLegacy.json();
+  const listedLegacy = (dListLegacy.dms || []).find(d => d.id === legacyPen1Id);
+
+  const rStartLegacy = await api(worker, mockEnv, '/api/chat/dms/start', 'POST', bob.token, { targetUserId: teacher.id });
+  const dStartLegacy = await rStartLegacy.json();
+  const dbAfterStartLegacy = db.prepare(`SELECT status, unverified_count FROM direct_chats WHERE id = ?`).get(legacyPen1Id);
+
+  const rSendLegacy1 = await api(worker, mockEnv, '/api/chat/messages', 'POST', bob.token, {
+    channel: `dm_${legacyPen1Id}`,
+    content: 'Legacy pending unlocked immediately!',
+  });
+  const legacyMsgId = (await rSendLegacy1.json()).id;
+  const rReactLegacy = await api(worker, mockEnv, `/api/chat/messages/${legacyMsgId}/react`, 'POST', teacher.token, { emoji: '👍' });
+  const rReplyLegacy = await api(worker, mockEnv, '/api/chat/messages', 'POST', teacher.token, {
+    channel: `dm_${legacyPen1Id}`,
+    content: 'Replying auto-saves legacy DM!',
+  });
+
+  // Second legacy 'pending' DM: direct message send & /save without /start first
+  const [ctU1, ctU2] = [carol.id, teacher.id].sort();
+  const legacyPen2Id = 'dm_legpen2';
+  db.prepare(`
+    INSERT INTO direct_chats (id, user1_id, user2_id, status, requested_by, blocked_by, unverified_count)
+    VALUES (?, ?, ?, 'pending', ?, NULL, 0)
+  `).run(legacyPen2Id, ctU1, ctU2, carol.id);
+  const rSendLegacy2 = await api(worker, mockEnv, '/api/chat/messages', 'POST', carol.token, {
+    channel: `dm_${legacyPen2Id}`,
+    content: 'Direct message on unmigrated pending row',
+  });
+  const dbAfterSendLegacy2 = db.prepare(`SELECT status, unverified_count FROM direct_chats WHERE id = ?`).get(legacyPen2Id);
+  const rSaveLegacy2 = await api(worker, mockEnv, `/api/chat/dms/${legacyPen2Id}/save`, 'POST', teacher.token);
+
+  // Blocked 'invite_pending' (dmBcId from WA-DM 14) must STILL be gated (403)
+  const rStillInviteGated = await api(worker, mockEnv, '/api/chat/messages', 'POST', dave.token, {
+    channel: `dm_${dmBcId}`,
+    content: 'Should remain blocked during invite_pending',
+  });
+
+  assertCheck(
+    'WA-DM 17 - Legacy pending Auto-Upgrades to unverified & Unlocks Messaging; invite_pending Still 403',
+    rListLegacy.status === 200 &&
+    listedLegacy?.status === 'unverified' &&
+    rStartLegacy.status === 200 &&
+    dStartLegacy.status === 'unverified' &&
+    dbAfterStartLegacy?.status === 'unverified' &&
+    dbAfterStartLegacy?.unverified_count === 0 &&
+    rSendLegacy1.status === 201 &&
+    rReactLegacy.status === 200 &&
+    rReplyLegacy.status === 201 &&
+    (await rReplyLegacy.json()).dmStatus === 'saved' &&
+    rSendLegacy2.status === 201 &&
+    dbAfterSendLegacy2?.status === 'unverified' &&
+    dbAfterSendLegacy2?.unverified_count === 1 &&
+    rSaveLegacy2.status === 200 &&
+    (await rSaveLegacy2.json()).status === 'saved' &&
+    rStillInviteGated.status === 403
+  );
+
+  // 18. Static asset cache headers: /js/*.js and /css/*.css must use no-cache, must-revalidate; /icon.png stays cached
+  const assetsEnv = {
+    ...mockEnv,
+    ASSETS: {
+      async fetch(req) {
+        const p = new URL(req.url).pathname;
+        const type = p.endsWith('.js')
+          ? 'application/javascript; charset=utf-8'
+          : (p.endsWith('.css') ? 'text/css; charset=utf-8' : 'image/png');
+        return new Response('ok', {
+          status: 200,
+          headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=14400' },
+        });
+      },
+    },
+  };
+  const rJsAsset = await worker.fetch(new Request('http://localhost/js/chat/dms.js'), assetsEnv);
+  const rCssAsset = await worker.fetch(new Request('http://localhost/css/custom.css'), assetsEnv);
+  const rIconAsset = await worker.fetch(new Request('http://localhost/icon.png'), assetsEnv);
+
+  assertCheck(
+    'WA-DM 18 - Asset Cache Headers (JS/CSS no-cache, must-revalidate; icon.png max-age=604800)',
+    rJsAsset.headers.get('Cache-Control') === 'no-cache, must-revalidate' &&
+    rCssAsset.headers.get('Cache-Control') === 'no-cache, must-revalidate' &&
+    rIconAsset.headers.get('Cache-Control') === 'public, max-age=604800'
   );
 }

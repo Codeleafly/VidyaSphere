@@ -1,6 +1,6 @@
 -- Migration 006: WhatsApp-Style Direct Messaging Lifecycle & Safe Table Rebuild
 -- Rebuilds direct_chats to expand status CHECK constraint and add blocked_by, unverified_count, saved_at.
--- Maps legacy 'accepted' -> 'saved' and 'rejected' -> 'blocked' (attributing blocked_by to non-requester).
+-- Maps legacy 'pending' -> 'unverified', 'accepted' -> 'saved', and 'rejected' -> 'blocked' (attributing blocked_by to non-requester).
 
 PRAGMA defer_foreign_keys = ON;
 
@@ -29,6 +29,7 @@ SELECT
     user1_id,
     user2_id,
     CASE status
+        WHEN 'pending' THEN 'unverified'
         WHEN 'accepted' THEN 'saved'
         WHEN 'rejected' THEN 'blocked'
         ELSE status

@@ -12,6 +12,7 @@ const INTRO_LIMIT_DEFAULT = 5;
 let dmsListFetchSeq = 0;
 
 function normalizeStatus(st) {
+  if (st === 'pending') return 'unverified';
   if (st === 'accepted') return 'saved';
   if (st === 'rejected') return 'blocked';
   return st || 'unverified';
@@ -183,14 +184,12 @@ export function applyDmUiState(dmInput) {
       unverified: 'px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-900',
       blocked: 'px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-rose-100 text-rose-800',
       invite_pending: 'px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-amber-100 text-amber-900',
-      pending: 'px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-slate-100 text-slate-700',
     };
     const pillLabels = {
       saved: 'Saved',
       unverified: dm.requestedByMe ? `Intro ${dm.unverifiedCount}/${dm.introLimit}` : 'Unverified',
       blocked: 'Blocked',
       invite_pending: 'Invite',
-      pending: 'Pending',
     };
     dmHeaderStatusPill.className = pillStyles[dm.status] || pillStyles.unverified;
     dmHeaderStatusPill.textContent = pillLabels[dm.status] || dm.status;
@@ -405,24 +404,14 @@ export function applyDmUiState(dmInput) {
       setComposerEnabled(false, `Waiting for ${dm.partnerName} to accept invitation...`);
     }
   } else {
-    // Legacy pending fallback
-    if (dm.requestedByMe) {
-      renderBanner({
-        bannerCls: 'bg-amber-50 border-amber-200/80',
-        bodyCls: 'text-amber-950',
-        iconName: 'clock',
-        iconCls: 'text-amber-700',
-        html: `Invitation sent to <strong>${safeName}</strong>. Chat unlocks once they accept.`,
-        buttons: [],
-      });
-      setComposerEnabled(false, `Waiting for ${dm.partnerName} to accept...`);
-    } else {
+    // Fallback for any non-blocked status -> render Save-or-Block / active intro controls
+    if (!dm.requestedByMe) {
       renderBanner({
         bannerCls: 'bg-amber-50 border-amber-200/80',
         bodyCls: 'text-amber-950',
         iconName: 'user-check',
         iconCls: 'text-amber-700',
-        html: `<strong>${safeName}</strong> wants to chat with you. Save to accept?`,
+        html: `Direct message from <strong>${safeName}</strong> <span class="opacity-80">(${safeDetail})</span>. Save to keep permanent chat, or Block to stop messages.`,
         buttons: [
           {
             action: 'save',
@@ -436,7 +425,24 @@ export function applyDmUiState(dmInput) {
           },
         ],
       });
-      setComposerEnabled(false, 'Save chat above to start messaging...');
+      setComposerEnabled(true, `Reply to ${dm.partnerName} (auto-saves chat)...`);
+    } else {
+      const rem = Math.max(0, dm.introRemaining || dm.introLimit || INTRO_LIMIT_DEFAULT);
+      renderBanner({
+        bannerCls: 'bg-sky-50 border-sky-200/80',
+        bodyCls: 'text-sky-950',
+        iconName: 'message-circle',
+        iconCls: 'text-sky-700',
+        html: `Direct chat with <strong>${safeName}</strong> <span class="opacity-80">(${safeDetail})</span> — <strong>${rem}/${dm.introLimit}</strong> intro messages left until they save or reply.`,
+        buttons: [
+          {
+            action: 'block',
+            label: 'Block',
+            cls: 'min-h-[28px] px-2.5 py-1 bg-white border border-slate-200 hover:bg-rose-50 text-slate-700 hover:text-rose-700 rounded-full font-bold text-[11px] transition',
+          },
+        ],
+      });
+      setComposerEnabled(true, `Message ${dm.partnerName} (${rem}/${dm.introLimit} intro left)...`);
     }
   }
 
@@ -476,8 +482,7 @@ export async function loadDmsList(openDmId = null) {
     const incomingCount = dms.filter(d => {
       const st = normalizeStatus(d.status);
       return (st === 'unverified' && !d.requestedByMe) ||
-        (st === 'invite_pending' && d.blockedByMe) ||
-        (st === 'pending' && !d.requestedByMe);
+        (st === 'invite_pending' && d.blockedByMe);
     }).length;
     if (badgeEl) {
       badgeEl.textContent = incomingCount;
@@ -499,7 +504,6 @@ export async function loadDmsList(openDmId = null) {
 
     container.innerHTML = dms.map(dm => {
       const st = normalizeStatus(dm.status);
-      const isIncomingNew = (st === 'unverified' && !dm.requestedByMe) || (st === 'pending' && !dm.requestedByMe);
       const isIncomingInvite = st === 'invite_pending' && dm.blockedByMe;
       const partnerIsRoot = isRootUser(dm.partner);
       const academicDetail = formatMemberSubline(dm.partner);
@@ -523,11 +527,6 @@ export async function loadDmsList(openDmId = null) {
           ? '<span class="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold animate-pulse">Invite</span>'
           : '<span class="text-[9px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-semibold">Invited</span>';
         fallbackSub = isIncomingInvite ? 'Sent an invitation' : 'Invitation sent';
-      } else if (st === 'pending') {
-        statusPill = isIncomingNew
-          ? '<span class="text-[9px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold animate-pulse">Request</span>'
-          : '<span class="text-[9px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">Pending</span>';
-        fallbackSub = 'Pending request...';
       }
 
       return `

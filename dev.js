@@ -78,6 +78,7 @@ export function ensureDirectChatsMigration(db) {
     ddl.includes('unverified_count') &&
     ddl.includes('saved_at')
   ) {
+    db.exec(`UPDATE direct_chats SET status = 'unverified', blocked_by = NULL, unverified_count = 0 WHERE status = 'pending';`);
     return;
   }
 
@@ -124,6 +125,7 @@ export function ensureDirectChatsMigration(db) {
         user1_id,
         user2_id,
         CASE status
+          WHEN 'pending' THEN 'unverified'
           WHEN 'accepted' THEN 'saved'
           WHEN 'rejected' THEN 'blocked'
           ELSE status
